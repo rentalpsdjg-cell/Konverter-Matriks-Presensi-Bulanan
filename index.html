@@ -1,0 +1,1941 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Konverter & Generator Laporan Presensi Bulanan (Matriks 1-31)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- PDF.js CDN untuk Parsing PDF di Browser -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- jsPDF & jsPDF-AutoTable untuk Download PDF Langsung (Bebas Blokir Iframe) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+  <!-- SheetJS (XLSX) CDN untuk Export Excel -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+
+    /* Custom Scrollbar untuk tabel matriks lebar */
+    .matrix-scroll::-webkit-scrollbar {
+      height: 10px;
+      width: 10px;
+    }
+    .matrix-scroll::-webkit-scrollbar-track {
+      background: #e2e8f0;
+      border-radius: 6px;
+    }
+    .matrix-scroll::-webkit-scrollbar-thumb {
+      background: #94a3b8;
+      border-radius: 6px;
+    }
+    .matrix-scroll::-webkit-scrollbar-thumb:hover {
+      background: #64748b;
+    }
+
+    /* Sticky columns pada mode editor */
+    .sticky-col-no {
+      position: sticky;
+      left: 0;
+      z-index: 20;
+    }
+    .sticky-col-nama {
+      position: sticky;
+      left: 42px;
+      z-index: 20;
+    }
+    thead .sticky-col-no,
+    thead .sticky-col-nama {
+      z-index: 30;
+    }
+
+    /* Warna status presensi */
+    .status-H { background-color: #dcfce7; color: #166534; border-color: #86efac; }
+    .status-T { background-color: #fef9c3; color: #854d0e; border-color: #fde047; }
+    .status-I { background-color: #dbeafe; color: #1e40af; border-color: #93c5fd; }
+    .status-S { background-color: #f3e8ff; color: #6b21a8; border-color: #d8b4fe; }
+    .status-A { background-color: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+    .status-LIBUR { background-color: #dc2626; color: #ffffff; border-color: #b91c1c; }
+
+    /* Pengaturan Khusus Cetak / PDF Landscape */
+    @media print {
+      @page {
+        size: landscape;
+        margin: 8mm 8mm 10mm 8mm;
+      }
+
+      body {
+        background: #ffffff !important;
+        color: #000000 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      #print-area {
+        display: block !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+        border: none !important;
+      }
+
+      .print-table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        font-size: 7.5pt !important;
+      }
+
+      .print-table th,
+      .print-table td {
+        border: 1px solid #1e293b !important;
+        padding: 2px 2px !important;
+      }
+
+      .print-table thead {
+        display: table-header-group;
+      }
+
+      .print-table tr {
+        page-break-inside: avoid;
+      }
+
+      .signature-block {
+        page-break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 no-print"></div>
+
+  <!-- Top Navigation Header -->
+  <header class="bg-slate-900 text-white shadow-lg border-b border-slate-800 no-print">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-emerald-600 flex items-center justify-center shadow-inner shrink-0">
+          <i data-lucide="file-spreadsheet" class="w-6 h-6 text-white"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight">Konverter Matriks Presensi Bulanan</h1>
+            <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              Format 1–31 & Persentase
+            </span>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-400">Ubah Rekap PDF Bulanan menjadi Matriks Harian Lengkap Siap Cetak</p>
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button onclick="loadSampleData85()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium border border-slate-700 flex items-center gap-2 transition">
+          <i data-lucide="users" class="w-4 h-4 text-emerald-400"></i>
+          <span>85 Siswa (Nov 2026)</span>
+        </button>
+        <button onclick="loadSampleGuru34()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium border border-slate-700 flex items-center gap-2 transition">
+          <i data-lucide="briefcase" class="w-4 h-4 text-amber-400"></i>
+          <span>Contoh Guru (Okt 2026)</span>
+        </button>
+        <button onclick="exportToExcel()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold shadow-sm flex items-center gap-2 transition">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+          <span>Download Excel</span>
+        </button>
+        <button id="btn-download-pdf" onclick="generateAndDownloadPdf()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold shadow-sm flex items-center gap-2 transition">
+          <i data-lucide="file-down" class="w-4 h-4"></i>
+          <span id="btn-download-pdf-text">Download PDF Resmi (A4)</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- Panel Atas: Upload PDF & Konfigurasi Laporan -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 no-print">
+
+      <!-- Kolom Kiri (5 cols): Upload PDF & Import Data -->
+      <div class="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col justify-between space-y-4">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+              <i data-lucide="upload-cloud" class="w-5 h-5 text-emerald-600"></i>
+              1. Upload File PDF Rekap Absensi
+            </h2>
+            <span id="data-count-badge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+              0 Peserta
+            </span>
+          </div>
+
+          <!-- Dropzone -->
+          <label id="pdf-dropzone" for="pdf-file-input" class="border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50 hover:bg-emerald-50/40 rounded-xl p-5 flex flex-col items-center justify-center text-center cursor-pointer transition group">
+            <div class="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mb-2 group-hover:scale-105 transition">
+              <i data-lucide="file-up" class="w-6 h-6"></i>
+            </div>
+            <p class="text-sm font-semibold text-slate-700">Klik atau seret file PDF Rekap Bulanan ke sini</p>
+            <p class="text-xs text-slate-500 mt-1">Mendukung format <code class="bg-slate-200/70 px-1 rounded">Rekap_Bulanan_YYYY-MM-DD...pdf</code></p>
+            <input id="pdf-file-input" type="file" accept="application/pdf" class="hidden" onchange="handlePdfUpload(event)" />
+          </label>
+
+          <!-- Status Parsing PDF -->
+          <div id="pdf-status-box" class="hidden mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-start gap-2">
+            <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"></i>
+            <div id="pdf-status-text">Berhasil membaca file PDF.</div>
+          </div>
+        </div>
+
+        <!-- Tambah / Import Cepat -->
+        <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-2">
+            <button onclick="openAddPersonModal()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition">
+              <i data-lucide="user-plus" class="w-3.5 h-3.5 text-emerald-600"></i>
+              Tambah Nama
+            </button>
+            <button onclick="openBulkTextModal()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition">
+              <i data-lucide="clipboard-paste" class="w-3.5 h-3.5 text-blue-600"></i>
+              Tempel Daftar Nama
+            </button>
+          </div>
+          <button onclick="clearAllData()" class="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold flex items-center gap-1.5 transition">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            Kosongkan
+          </button>
+        </div>
+      </div>
+
+      <!-- Kolom Kanan (7 cols): Pengaturan Periode, Rumus & Tanda Tangan -->
+      <div class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+            <i data-lucide="sliders-horizontal" class="w-5 h-5 text-blue-600"></i>
+            2. Pengaturan Laporan, Kalender & Pengesahan
+          </h2>
+          <span id="effective-days-badge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+            Hari Efektif: 25 Hari
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+          <!-- Bulan -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Bulan Laporan</label>
+            <select id="cfg-month" onchange="onPeriodChange()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+              <option value="1">Januari</option>
+              <option value="2">Februari</option>
+              <option value="3">Maret</option>
+              <option value="4">April</option>
+              <option value="5">Mei</option>
+              <option value="6">Juni</option>
+              <option value="7">Juli</option>
+              <option value="8">Agustus</option>
+              <option value="9">September</option>
+              <option value="10">Oktober</option>
+              <option value="11" selected>November</option>
+              <option value="12">Desember</option>
+            </select>
+          </div>
+
+          <!-- Tahun -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Tahun</label>
+            <input id="cfg-year" type="number" value="2026" min="2020" max="2035" onchange="onPeriodChange()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none" />
+          </div>
+
+          <!-- Rumus Persentase -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Rumus Persentase (%)</label>
+            <select id="cfg-formula" onchange="renderAll()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+              <option value="H_PLUS_T" selected>(H + T) / Hari Efektif × 100%</option>
+              <option value="H_ONLY">H Saja / Hari Efektif × 100%</option>
+            </select>
+          </div>
+
+          <!-- Nama Instansi -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Sekolah / Instansi</label>
+            <input id="cfg-school" type="text" value="SMK NEGERI 1 SINGKIL UTARA" oninput="syncReportHeader()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none" />
+          </div>
+
+          <!-- Judul Laporan -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Judul Utama Laporan</label>
+            <input id="cfg-title" type="text" value="LAPORAN PRESENSI NOVEMBER 2026" oninput="syncReportHeader()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none" />
+          </div>
+
+          <!-- Sub-judul / Kelas / Keterangan -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Sub-Judul / Keterangan</label>
+            <input id="cfg-subtitle" type="text" value="Kelas: Semua Kelas | Semester: Ganjil" oninput="syncReportHeader()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none" />
+          </div>
+
+          <!-- Label Kolom Nama -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Label Kolom Nama di Laporan</label>
+            <select id="cfg-name-label" onchange="renderAll()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+              <option value="Nama Siswa" selected>Nama Siswa</option>
+              <option value="Nama Guru">Nama Guru</option>
+              <option value="Nama Peserta">Nama Peserta</option>
+            </select>
+          </div>
+
+          <!-- Tempat & Tanggal TTD -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Tempat & Tanggal Pengesahan</label>
+            <input id="cfg-date-place" type="text" value="Aceh Singkil, 30 November 2026" oninput="syncReportHeader()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none" />
+          </div>
+
+          <!-- Jabatan Penandatangan -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Jabatan Penandatangan</label>
+            <input id="cfg-signer-role" type="text" value="Kepala Sekolah" oninput="syncReportHeader()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none" />
+          </div>
+
+          <!-- Nama Penandatangan -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Penandatangan</label>
+            <input id="cfg-signer-name" type="text" value="Sakinah, S.Pt" oninput="syncReportHeader()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none" />
+          </div>
+
+          <!-- NIP Penandatangan -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">NIP Penandatangan</label>
+            <input id="cfg-signer-nip" type="text" value="NIP. 19800528 200604 2 004" oninput="syncReportHeader()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none" />
+          </div>
+        </div>
+
+        <!-- Opsi Upload Stempel/TTD & Info Kalender -->
+        <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3 flex-wrap">
+            <label for="ttd-upload" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer flex items-center gap-1.5 transition">
+              <i data-lucide="stamp" class="w-3.5 h-3.5 text-purple-600"></i>
+              <span>Upload Gambar TTD / Stempel (Opsional)</span>
+              <input id="ttd-upload" type="file" accept="image/*" class="hidden" onchange="handleTtdUpload(event)" />
+            </label>
+            <button id="btn-remove-ttd" onclick="removeTtdImage()" class="hidden text-xs text-red-600 hover:underline font-medium">
+              Hapus Gambar TTD
+            </button>
+          </div>
+          <p class="text-xs text-slate-500">
+            *Hari Minggu otomatis ditandai libur (<span class="font-semibold text-slate-700">-</span>) sesuai kalender.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toolbar Mode Tampilan & Smart Fill -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 no-print">
+      <!-- Tab Switcher -->
+      <div class="flex items-center gap-2 bg-slate-100 p-1 rounded-xl w-fit">
+        <button id="tab-editor" onclick="switchTab('editor')" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-white text-slate-900 shadow-sm flex items-center gap-2 transition">
+          <i data-lucide="grid" class="w-4 h-4 text-emerald-600"></i>
+          <span>Editor Matriks Interaktif</span>
+        </button>
+        <button id="tab-preview" onclick="switchTab('preview')" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-2 transition">
+          <i data-lucide="file-check-2" class="w-4 h-4 text-blue-600"></i>
+          <span>Pratinjau Cetak Resmi (Format Laporan)</span>
+        </button>
+      </div>
+
+      <!-- Alat Bantu Isi Otomatis (Smart Fill) & Pencarian -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Pencarian Nama -->
+        <div class="relative">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+          <input id="search-input" type="text" placeholder="Cari nama / NIS..." oninput="renderAll()" class="pl-9 pr-3 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:ring-2 focus:ring-emerald-500 outline-none w-44 sm:w-52" />
+        </div>
+
+        <div class="h-6 w-px bg-slate-200 hidden sm:block"></div>
+
+        <!-- Smart Fill dari Total PDF -->
+        <button onclick="smartDistributeFromPdfTotals()" title="Sebarkan otomatis total H, I, S, A dari file PDF ke tanggal efektif" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+          <span>Auto-Distribusi dari PDF</span>
+        </button>
+
+        <!-- Isi Semua Hadir (100%) -->
+        <button onclick="fillAllPresent()" title="Isi semua hari efektif (Senin-Sabtu) menjadi H (Hadir)" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold flex items-center gap-1.5 transition">
+          <i data-lucide="check-check" class="w-3.5 h-3.5"></i>
+          <span>Isi Semua Hadir (H)</span>
+        </button>
+
+        <!-- Simulasi Variasi Realistis (H, T, I, S) -->
+        <button onclick="simulateRealisticAttendance()" title="Simulasikan variasi kehadiran realistis (seperti contoh laporan Oktober 2026)" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold flex items-center gap-1.5 transition">
+          <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+          <span>Simulasi Variasi Realistis</span>
+        </button>
+
+        <!-- Reset Grid -->
+        <button onclick="resetAllGrid()" title="Kosongkan semua status tanggal" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          <span>Reset Grid</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Legenda & Petunjuk Interaksi -->
+    <div id="editor-legend" class="bg-white rounded-xl border border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs no-print">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="font-bold text-slate-700 mr-1">Keterangan Status (Klik sel untuk mengganti):</span>
+        <span class="px-2 py-0.5 rounded font-bold border status-H">H = Hadir</span>
+        <span class="px-2 py-0.5 rounded font-bold border status-T">T = Terlambat</span>
+        <span class="px-2 py-0.5 rounded font-bold border status-I">I = Izin</span>
+        <span class="px-2 py-0.5 rounded font-bold border status-S">S = Sakit</span>
+        <span class="px-2 py-0.5 rounded font-bold border status-A">A = Alfa</span>
+        <span class="px-2 py-0.5 rounded font-bold border status-LIBUR">- = Libur / Tanggal Merah</span>
+      </div>
+      <div class="text-slate-500 font-medium">
+        💡 Tip: Klik <strong>angka tanggal (1–31)</strong> di header tabel untuk menandai Tanggal Merah / Libur 1 kolom penuh.
+      </div>
+    </div>
+
+    <!-- VIEW 1: EDITOR MATRIKS INTERAKTIF -->
+    <section id="view-editor" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden no-print">
+      <div class="matrix-scroll overflow-x-auto max-h-[68vh]">
+        <table class="w-full border-collapse text-xs select-none">
+          <thead id="editor-thead" class="bg-slate-800 text-white sticky top-0 z-20">
+            <!-- Diisi dinamis oleh JS -->
+          </thead>
+          <tbody id="editor-tbody" class="divide-y divide-slate-200">
+            <!-- Diisi dinamis oleh JS -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- VIEW 2: PRATINJAU CETAK RESMI (FORMAT LAPORAN PRESENSI OKTOBER/NOVEMBER 2026) -->
+    <section id="print-area" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-6 sm:p-8 overflow-x-auto">
+      <!-- Kop / Judul Laporan Resmi -->
+      <div class="text-center mb-4">
+        <h2 id="print-school-name" class="text-base sm:text-lg font-extrabold uppercase tracking-wide text-slate-900">
+          SMK NEGERI 1 SINGKIL UTARA
+        </h2>
+        <h3 id="print-report-title" class="text-sm sm:text-base font-bold uppercase text-slate-800 mt-0.5">
+          LAPORAN PRESENSI NOVEMBER 2026
+        </h3>
+        <p id="print-report-subtitle" class="text-xs text-slate-600 mt-0.5">
+          Kelas: Semua Kelas | Semester: Ganjil
+        </p>
+      </div>
+
+      <!-- Tabel Laporan Resmi -->
+      <div class="overflow-x-auto">
+        <table class="print-table w-full border-collapse border border-slate-800 text-[11px] text-slate-900">
+          <thead id="print-thead" class="bg-slate-100 font-bold text-center">
+            <!-- Diisi dinamis oleh JS -->
+          </thead>
+          <tbody id="print-tbody">
+            <!-- Diisi dinamis oleh JS -->
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Footer & Blok Tanda Tangan Kepala Sekolah -->
+      <div class="signature-block mt-6 flex flex-col sm:flex-row justify-between items-start gap-6 text-xs text-slate-800">
+        <div class="space-y-1 text-[11px] text-slate-600">
+          <p class="font-semibold text-slate-800">Keterangan Singkatan:</p>
+          <p><strong>H</strong> : Hadir &nbsp;|&nbsp; <strong>T</strong> : Terlambat &nbsp;|&nbsp; <strong>I</strong> : Izin &nbsp;|&nbsp; <strong>S</strong> : Sakit &nbsp;|&nbsp; <strong>A</strong> : Alfa &nbsp;|&nbsp; <strong>-</strong> : Hari Minggu / Libur</p>
+          <p id="print-timestamp" class="italic pt-1">Dicetak pada: 28 Nov 2026</p>
+        </div>
+
+        <div class="w-64 text-center sm:mr-8">
+          <p id="print-date-place" class="mb-1">Aceh Singkil, 30 November 2026</p>
+          <p id="print-signer-role" class="font-semibold mb-2">Kepala Sekolah</p>
+
+          <!-- Area Gambar TTD / Stempel jika diupload, atau ruang kosong tanda tangan -->
+          <div id="print-ttd-container" class="h-16 flex items-center justify-center my-1">
+            <img id="print-ttd-img" src="" alt="Tanda Tangan" class="hidden max-h-16 object-contain" />
+          </div>
+
+          <p id="print-signer-name" class="font-bold underline">Sakinah, S.Pt</p>
+          <p id="print-signer-nip" class="text-[11px]">NIP. 19800528 200604 2 004</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Modal: Tambah / Edit Peserta -->
+  <div id="person-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 id="person-modal-title" class="text-base font-bold text-slate-800">Tambah Peserta Baru</h3>
+        <button onclick="closePersonModal()" class="text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="space-y-3">
+        <input type="hidden" id="edit-person-index" value="-1" />
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">NIS / NIP / ID (Opsional)</label>
+          <input id="input-person-nis" type="text" placeholder="Contoh: 0075915961" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Lengkap *</label>
+          <input id="input-person-name" type="text" placeholder="Contoh: ADAM ALVAYAD" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <div class="grid grid-cols-4 gap-2 pt-1">
+          <div>
+            <label class="block text-[11px] font-semibold text-emerald-700 mb-1">Total H</label>
+            <input id="input-pdf-h" type="number" min="0" max="31" value="0" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-blue-700 mb-1">Total I</label>
+            <input id="input-pdf-i" type="number" min="0" max="31" value="0" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-purple-700 mb-1">Total S</label>
+            <input id="input-pdf-s" type="number" min="0" max="31" value="0" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-red-700 mb-1">Total A</label>
+            <input id="input-pdf-a" type="number" min="0" max="31" value="0" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
+          </div>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+        <button onclick="closePersonModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Batal</button>
+        <button onclick="savePersonModal()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">Simpan Data</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Tempel Daftar Nama Massal -->
+  <div id="bulk-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-base font-bold text-slate-800">Tempel Daftar Nama (Copy-Paste dari Excel/Teks)</h3>
+        <button onclick="closeBulkTextModal()" class="text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <p class="text-xs text-slate-600">
+        Masukkan satu nama per baris. Bisa menyertakan NIS di depan (dipisah spasi/tab/koma), contoh:<br/>
+        <code class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">0075915961 ADAM ALVAYAD</code>
+      </p>
+      <textarea id="bulk-textarea" rows="8" placeholder="ADAM ALVAYAD&#10;AKBAR ALSANI&#10;ALFAKHRI MAULANA" class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+      <div class="flex justify-between items-center pt-2">
+        <label class="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+          <input id="bulk-replace-check" type="checkbox" checked class="rounded text-emerald-600" />
+          <span>Ganti data yang ada saat ini</span>
+        </label>
+        <div class="flex gap-2">
+          <button onclick="closeBulkTextModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Batal</button>
+          <button onclick="processBulkText()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Import Daftar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Konfigurasi Worker PDF.js
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    // Konstanta Nama Bulan Indonesia
+    const MONTH_NAMES = [
+      '', 'JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI',
+      'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'
+    ];
+    const MONTH_NAMES_TITLE = [
+      '', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    const DAY_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+    // Urutan siklus status saat diklik di sel
+    const STATUS_CYCLE = ['H', 'T', 'I', 'S', 'A', '-'];
+
+    // State Utama Aplikasi
+    let appState = {
+      month: 11,
+      year: 2026,
+      daysInMonth: 30,
+      sundays: [], // Array tanggal yang jatuh pada hari Minggu
+      activeTab: 'editor', // 'editor' atau 'preview'
+      records: [] // { id, nis, name, pdfH, pdfI, pdfS, pdfA, days: { 1: 'H', 2: '-', ... } }
+    };
+
+    // Data 85 Siswa persis dari file Rekap_Bulanan_2026-11-01_sampai_2026-11-30_1795836531494.pdf
+    const SAMPLE_85_STUDENTS = [
+      { nis: "0075915961", name: "ADAM ALVAYAD" },
+      { nis: "0103847943", name: "AKBAR ALSANI MU..." },
+      { nis: "0102426262", name: "ALFAKHRI MAULANA" },
+      { nis: "0093961653", name: "ALFIN AFRIADI" },
+      { nis: "0096486525", name: "ALI AKBAR" },
+      { nis: "0051687364", name: "ALI NASRIN LB" },
+      { nis: "0049933310", name: "ANASTASIA BUTAR..." },
+      { nis: "0083256827", name: "ANISTATA" },
+      { nis: "0086028619", name: "ANSYARI" },
+      { nis: "0093776027", name: "ARI FAUZAN" },
+      { nis: "0099323675", name: "ARIF" },
+      { nis: "0102178801", name: "ARJUNA LIMBONG" },
+      { nis: "0309917078", name: "AWALIA ALFATIHA" },
+      { nis: "0097398134", name: "CUT BIANCA NAIRA" },
+      { nis: "0088695289", name: "DESRA RIZKY ADI..." },
+      { nis: "0081214782", name: "DONY" },
+      { nis: "0096011394", name: "EBY GUSYADHI" },
+      { nis: "0092596232", name: "FAHMI ALFAROJI" },
+      { nis: "0084266617", name: "FAHRIZAL RAMADANI" },
+      { nis: "0099472555", name: "FERI GUNAWAN" },
+      { nis: "0099456268", name: "FINA AMALA SARNI" },
+      { nis: "0085337337", name: "FITRATUL HUSNA" },
+      { nis: "0093431208", name: "FURQAN RIZKI NU..." },
+      { nis: "0074470321", name: "GUSRANI BR. MANIK" },
+      { nis: "0095775682", name: "HADISAH" },
+      { nis: "0087098866", name: "HAFIZAHTUL MAFIRAH" },
+      { nis: "0087600073", name: "HAMDANI MANIK" },
+      { nis: "0087609571", name: "HERIADI" },
+      { nis: "0081558230", name: "HERIANTO BUTAR-..." },
+      { nis: "0094441778", name: "ILHAM AFANDI" },
+      { nis: "0105676596", name: "IRGI ANANDA YUSUF" },
+      { nis: "0082667702", name: "ISA KARTIKA" },
+      { nis: "0075491848", name: "JAMALDI" },
+      { nis: "0069022785", name: "JEPRIANA" },
+      { nis: "0086597314", name: "JIKRI ILHAM SYA..." },
+      { nis: "0072664419", name: "KAMELIA" },
+      { nis: "0086902407", name: "KANJA SARI" },
+      { nis: "0062587617", name: "KELPIN SYAHPUTRA" },
+      { nis: "0082478416", name: "KEMALA SARI" },
+      { nis: "0073179523", name: "LAILI RAHMAINI" },
+      { nis: "0071133042", name: "MAHFAUZAN DIRLI" },
+      { nis: "0071909127", name: "MAHYUDIN" },
+      { nis: "0065130152", name: "MARDIANSYAH" },
+      { nis: "0074788186", name: "MAULANA SARI" },
+      { nis: "0087114945", name: "MELINDA BR BERUTU" },
+      { nis: "0063416188", name: "MERI ANDANI" },
+      { nis: "0077680727", name: "MEYA PERMATA SARI" },
+      { nis: "0079945416", name: "MIRZAN" },
+      { nis: "0075940957", name: "MUHAMMAD ASHABA..." },
+      { nis: "0063699991", name: "MUSLIM NASUTION" },
+      { nis: "0087256944", name: "MUSRIADITIA" },
+      { nis: "0108397225", name: "NABILLA" },
+      { nis: "0074044801", name: "NAILA SYUHADAH" },
+      { nis: "0101464559", name: "NELSYA" },
+      { nis: "0102597315", name: "NISKA SRI LESTA" },
+      { nis: "0099655948", name: "NUR AINI" },
+      { nis: "0096876642", name: "NUR INDAH HIDAYATI" },
+      { nis: "0088670472", name: "NURI NURHAYATI" },
+      { nis: "0092444111", name: "PAUJI IRPANSAH" },
+      { nis: "0096155760", name: "PUTRA AGUSMAN" },
+      { nis: "0105151859", name: "RABUDIN SAHPUTRA" },
+      { nis: "0036525912", name: "RADI" },
+      { nis: "0096812537", name: "RADIANSYAH" },
+      { nis: "0107234238", name: "RAFIADI" },
+      { nis: "0094814368", name: "RAHMAT AULIA DI..." },
+      { nis: "0089859536", name: "RAMADI SINAGA" },
+      { nis: "0076373585", name: "REKY SYAHPUTRA" },
+      { nis: "0157326852", name: "REPANDI" },
+      { nis: "0092887445", name: "RIDHA FIKRI" },
+      { nis: "0084986306", name: "RIMAYANTI" },
+      { nis: "0089955069", name: "RISKIA NAVILZA" },
+      { nis: "0082716598", name: "RUDIYANSAH" },
+      { nis: "0088568668", name: "SADRA SYAH PUTR..." },
+      { nis: "0059581734", name: "SAFARUDIN" },
+      { nis: "0079638642", name: "SAPIBAR" },
+      { nis: "0095856333", name: "SARINA AFRILIA" },
+      { nis: "0059713843", name: "SARMINDA" },
+      { nis: "0114549804", name: "SASKIA" },
+      { nis: "0086286589", name: "SINTA" },
+      { nis: "0086366585", name: "SINTIYANA RUKMANA" },
+      { nis: "0068982336", name: "SITI SANTI" },
+      { nis: "0086578169", name: "SYAFAERA MELLKY..." },
+      { nis: "0108114058", name: "SYAHFITRI HANDA..." },
+      { nis: "0102323950", name: "SYIFA AMELIA" },
+      { nis: "0092972581", name: "WILDA RISTIYANA" }
+    ];
+
+    // Data Contoh Guru Oktober 2026 (Sesuai file REKAP ABSEN BULAN OKTOBER 2026.pdf)
+    const SAMPLE_34_TEACHERS = [
+      "Abdullah sani. ST. Spdi", "Agung iryanto", "AHMAD PADHIL SYAHPUTRA, S.Pd. Gr",
+      "Amiruddin", "Anggi arisandi", "Anika Satria", "Asnimar, S.Pd.", "Azhari Fitri",
+      "Badriyani", "Budi Novianto", "Darmita", "Dasni Koto, S.P, M.Pd",
+      "Dodi Kurniawan Triono", "Erwinsyah Putra", "Haidi", "Herlina",
+      "IRDA MUZFIRA FITRI S.Pd", "ISMAYANI", "Juliani", "Karmila", "KHALIDIN",
+      "Lesi afriani, S.Pd", "Marlaita, S. P", "Mashuri, SP", "Muslim",
+      "Nirma Yuningsih", "RESI ANDRIANI, S.Pd.", "RINA GEMASIH, S.P",
+      "Rizal Wahyudi", "Sadri Ondang Jaya, S. Pd", "Sakinah S.Pt",
+      "SUKRON SST", "Uswatun hasanah"
+    ];
+
+    // Utilitas Toast Notifikasi (Pengganti alert)
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-600 text-white border-emerald-500',
+        error: 'bg-red-600 text-white border-red-500',
+        warning: 'bg-amber-500 text-slate-950 border-amber-400',
+        info: 'bg-slate-800 text-white border-slate-700'
+      };
+      toast.className = `px-4 py-3 rounded-xl shadow-lg border text-xs sm:text-sm font-medium flex items-center gap-2 transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+      toast.innerHTML = `<span>${message}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3500);
+    }
+
+    // Hitung jumlah hari dan daftar tanggal hari Minggu pada bulan & tahun tertentu
+    function calculateCalendarMeta(month, year) {
+      const daysInMonth = new Date(year, month, 0).getDate();
+      const sundays = [];
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dayOfWeek = new Date(year, month - 1, d).getDay();
+        if (dayOfWeek === 0) sundays.push(d);
+      }
+      return { daysInMonth, sundays };
+    }
+
+    // Buat peta status harian default untuk 1 peserta
+    function createDefaultDaysMap(daysInMonth, sundays, fillWorkdaysWithH = true) {
+      const map = {};
+      for (let d = 1; d <= daysInMonth; d++) {
+        if (sundays.includes(d)) {
+          map[d] = '-';
+        } else {
+          map[d] = fillWorkdaysWithH ? 'H' : '';
+        }
+      }
+      return map;
+    }
+
+    // Pergantian Tab Editor vs Pratinjau Cetak
+    function switchTab(tab) {
+      appState.activeTab = tab;
+      const tabEditor = document.getElementById('tab-editor');
+      const tabPreview = document.getElementById('tab-preview');
+      const viewEditor = document.getElementById('view-editor');
+      const viewPreview = document.getElementById('print-area');
+      const legend = document.getElementById('editor-legend');
+
+      if (tab === 'editor') {
+        tabEditor.className = 'px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-white text-slate-900 shadow-sm flex items-center gap-2 transition';
+        tabPreview.className = 'px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-2 transition';
+        viewEditor.classList.remove('hidden');
+        legend.classList.remove('hidden');
+        viewPreview.classList.add('hidden');
+      } else {
+        tabPreview.className = 'px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-white text-slate-900 shadow-sm flex items-center gap-2 transition';
+        tabEditor.className = 'px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-2 transition';
+        viewEditor.classList.add('hidden');
+        legend.classList.add('hidden');
+        viewPreview.classList.remove('hidden');
+        syncReportHeader();
+      }
+    }
+
+    // Saat Bulan / Tahun diubah
+    function onPeriodChange() {
+      const m = parseInt(document.getElementById('cfg-month').value, 10);
+      const y = parseInt(document.getElementById('cfg-year').value, 10) || 2026;
+      appState.month = m;
+      appState.year = y;
+
+      const meta = calculateCalendarMeta(m, y);
+      appState.daysInMonth = meta.daysInMonth;
+      appState.sundays = meta.sundays;
+
+      // Update otomatis judul laporan & tanggal pengesahan
+      document.getElementById('cfg-title').value = `LAPORAN PRESENSI ${MONTH_NAMES[m]} ${y}`;
+      document.getElementById('cfg-date-place').value = `Aceh Singkil, ${meta.daysInMonth} ${MONTH_NAMES_TITLE[m]} ${y}`;
+
+      // Sesuaikan peta hari untuk setiap peserta
+      appState.records.forEach(rec => {
+        const newDays = {};
+        for (let d = 1; d <= meta.daysInMonth; d++) {
+          if (meta.sundays.includes(d)) {
+            newDays[d] = '-';
+          } else {
+            newDays[d] = (rec.days[d] && rec.days[d] !== '-') ? rec.days[d] : 'H';
+          }
+        }
+        rec.days = newDays;
+      });
+
+      syncReportHeader();
+      renderAll();
+    }
+
+    // Sinkronisasi teks header laporan pratinjau cetak
+    function syncReportHeader() {
+      document.getElementById('print-school-name').textContent = document.getElementById('cfg-school').value || 'SMK NEGERI 1 SINGKIL UTARA';
+      document.getElementById('print-report-title').textContent = document.getElementById('cfg-title').value || '';
+      document.getElementById('print-report-subtitle').textContent = document.getElementById('cfg-subtitle').value || '';
+      document.getElementById('print-date-place').textContent = document.getElementById('cfg-date-place').value || '';
+      document.getElementById('print-signer-role').textContent = document.getElementById('cfg-signer-role').value || 'Kepala Sekolah';
+      document.getElementById('print-signer-name').textContent = document.getElementById('cfg-signer-name').value || '';
+      document.getElementById('print-signer-nip').textContent = document.getElementById('cfg-signer-nip').value || '';
+
+      const now = new Date();
+      const formattedNow = `${now.getDate()} ${MONTH_NAMES_TITLE[now.getMonth() + 1]} ${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      document.getElementById('print-timestamp').textContent = `Dicetak pada: ${formattedNow}`;
+    }
+
+    // Muat Data Contoh 85 Siswa dari PDF November 2026
+    function loadSampleData85() {
+      document.getElementById('cfg-month').value = '11';
+      document.getElementById('cfg-year').value = '2026';
+      document.getElementById('cfg-name-label').value = 'Nama Siswa';
+      appState.month = 11;
+      appState.year = 2026;
+      const meta = calculateCalendarMeta(11, 2026);
+      appState.daysInMonth = meta.daysInMonth;
+      appState.sundays = meta.sundays;
+
+      document.getElementById('cfg-school').value = 'SMK NEGERI 1 SINGKIL UTARA';
+      document.getElementById('cfg-title').value = 'LAPORAN PRESENSI NOVEMBER 2026';
+      document.getElementById('cfg-subtitle').value = 'Kelas: Semua Kelas | Semester: Ganjil';
+      document.getElementById('cfg-date-place').value = 'Aceh Singkil, 30 November 2026';
+
+      appState.records = SAMPLE_85_STUDENTS.map((item, idx) => ({
+        id: idx + 1,
+        nis: item.nis,
+        name: item.name,
+        pdfH: 0,
+        pdfI: 0,
+        pdfS: 0,
+        pdfA: 0,
+        days: createDefaultDaysMap(meta.daysInMonth, meta.sundays, true)
+      }));
+
+      const statusBox = document.getElementById('pdf-status-box');
+      statusBox.classList.remove('hidden');
+      document.getElementById('pdf-status-text').innerHTML =
+        `<strong>Data Contoh Dimuat:</strong> 85 siswa dari <em>Rekap_Bulanan_2026-11-01_sampai_2026-11-30</em>. Hari kerja otomatis terisi Hadir (H).`;
+
+      syncReportHeader();
+      renderAll();
+      showToast('Berhasil memuat 85 siswa (November 2026)!', 'success');
+    }
+
+    // Muat Data Contoh Guru Oktober 2026
+    function loadSampleGuru34() {
+      document.getElementById('cfg-month').value = '10';
+      document.getElementById('cfg-year').value = '2026';
+      document.getElementById('cfg-name-label').value = 'Nama Guru';
+      appState.month = 10;
+      appState.year = 2026;
+      const meta = calculateCalendarMeta(10, 2026);
+      appState.daysInMonth = meta.daysInMonth;
+      appState.sundays = meta.sundays;
+
+      document.getElementById('cfg-school').value = 'SMK NEGERI 1 SINGKIL UTARA';
+      document.getElementById('cfg-title').value = 'LAPORAN PRESENSI OKTOBER 2026';
+      document.getElementById('cfg-subtitle').value = 'Rekapitulasi Kehadiran Dewan Guru & Staf';
+      document.getElementById('cfg-date-place').value = 'Aceh Singkil, 31 Oktober 2026';
+
+      appState.records = SAMPLE_34_TEACHERS.map((name, idx) => ({
+        id: idx + 1,
+        nis: '',
+        name: name,
+        pdfH: 0,
+        pdfI: 0,
+        pdfS: 0,
+        pdfA: 0,
+        days: createDefaultDaysMap(meta.daysInMonth, meta.sundays, true)
+      }));
+
+      simulateRealisticAttendance();
+      syncReportHeader();
+      renderAll();
+      showToast('Berhasil memuat data contoh Guru (Oktober 2026)!', 'success');
+    }
+
+    // Drag & Drop Handler untuk Dropzone PDF
+    const dropzone = document.getElementById('pdf-dropzone');
+    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(evtName => {
+      dropzone.addEventListener(evtName, e => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    });
+    ['dragenter', 'dragover'].forEach(evtName => {
+      dropzone.addEventListener(evtName, () => dropzone.classList.add('border-emerald-500', 'bg-emerald-50'));
+    });
+    ['dragleave', 'drop'].forEach(evtName => {
+      dropzone.addEventListener(evtName, () => dropzone.classList.remove('border-emerald-500', 'bg-emerald-50'));
+    });
+    dropzone.addEventListener('drop', e => {
+      const files = e.dataTransfer.files;
+      if (files && files.length > 0) {
+        processPdfFile(files[0]);
+      }
+    });
+
+    function handlePdfUpload(event) {
+      const file = event.target.files[0];
+      if (file) {
+        processPdfFile(file);
+      }
+    }
+
+    // Fungsi Utama Parsing PDF Menggunakan PDF.js
+    async function processPdfFile(file) {
+      if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+        showToast('Harap pilih file berformat PDF (.pdf)', 'error');
+        return;
+      }
+
+      const statusBox = document.getElementById('pdf-status-box');
+      const statusText = document.getElementById('pdf-status-text');
+      statusBox.classList.remove('hidden');
+      statusText.innerHTML = `<span class="animate-pulse">Sedang mengekstrak teks dari <strong>${file.name}</strong>...</span>`;
+
+      try {
+        // 1. Deteksi Bulan & Tahun dari nama file (misal 2026-11-01 atau OKTOBER 2026)
+        detectPeriodFromText(file.name);
+
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+        let allLines = [];
+        let fullRawText = '';
+
+        for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+          const page = await pdf.getPage(pageNum);
+          const textContent = await page.getTextContent();
+
+          // Kelompokkan item teks berdasarkan koordinat Y (baris)
+          const rowsMap = {};
+          textContent.items.forEach(item => {
+            const y = Math.round(item.transform[5] / 4) * 4; // Toleransi 4px
+            if (!rowsMap[y]) rowsMap[y] = [];
+            rowsMap[y].push({ x: item.transform[4], str: item.str });
+          });
+
+          // Urutkan baris dari atas ke bawah (Y terbesar ke terkecil)
+          const sortedY = Object.keys(rowsMap).map(Number).sort((a, b) => b - a);
+          sortedY.forEach(y => {
+            const rowItems = rowsMap[y].sort((a, b) => a.x - b.x);
+            const lineStr = rowItems.map(i => i.str.trim()).filter(Boolean).join(' ');
+            if (lineStr) {
+              allLines.push(lineStr);
+              fullRawText += lineStr + '\n';
+            }
+          });
+        }
+
+        // Deteksi periode & instansi dari isi PDF jika ada
+        detectPeriodFromText(fullRawText);
+        if (fullRawText.includes('SMK NEGERI 1 SINGKIL UTARA')) {
+          document.getElementById('cfg-school').value = 'SMK NEGERI 1 SINGKIL UTARA';
+        }
+
+        // Parse baris-baris siswa/guru dari PDF
+        const parsedPeople = extractPeopleFromPdfLines(allLines);
+
+        if (parsedPeople.length === 0) {
+          statusText.innerHTML = `<span class="text-red-700">Tidak ditemukan tabel daftar nama pada PDF tersebut. Pastikan file adalah laporan presensi berbasis teks.</span>`;
+          showToast('Gagal menemukan daftar nama dalam PDF.', 'warning');
+          return;
+        }
+
+        const meta = calculateCalendarMeta(appState.month, appState.year);
+        appState.daysInMonth = meta.daysInMonth;
+        appState.sundays = meta.sundays;
+
+        // Cek apakah PDF memiliki total H/I/S/A > 0
+        const hasNonZeroTotals = parsedPeople.some(p => (p.pdfH + p.pdfI + p.pdfS + p.pdfA) > 0);
+
+        appState.records = parsedPeople.map((p, idx) => {
+          const rec = {
+            id: idx + 1,
+            nis: p.nis,
+            name: p.name,
+            pdfH: p.pdfH,
+            pdfI: p.pdfI,
+            pdfS: p.pdfS,
+            pdfA: p.pdfA,
+            days: createDefaultDaysMap(meta.daysInMonth, meta.sundays, !hasNonZeroTotals)
+          };
+          return rec;
+        });
+
+        if (hasNonZeroTotals) {
+          smartDistributeFromPdfTotals(true);
+        }
+
+        syncReportHeader();
+        renderAll();
+
+        statusText.innerHTML = `<strong>Berhasil!</strong> Mengekstrak <strong>${parsedPeople.length} nama</strong> dari <em>${file.name}</em> (${MONTH_NAMES_TITLE[appState.month]} ${appState.year}).`;
+        showToast(`Berhasil mengimpor ${parsedPeople.length} data dari PDF!`, 'success');
+      } catch (err) {
+        console.error(err);
+        statusText.innerHTML = `<span class="text-red-700">Terjadi kesalahan saat membaca PDF: ${err.message}</span>`;
+        showToast('Gagal memproses file PDF.', 'error');
+      }
+    }
+
+    // Deteksi Bulan & Tahun dari string nama file atau teks isi PDF
+    function detectPeriodFromText(text) {
+      // Pola YYYY-MM-DD (seperti Rekap_Bulanan_2026-11-01...)
+      const isoMatch = text.match(/(20\d{2})[-_](0[1-9]|1[0-2])[-_]\d{2}/);
+      if (isoMatch) {
+        const y = parseInt(isoMatch[1], 10);
+        const m = parseInt(isoMatch[2], 10);
+        document.getElementById('cfg-year').value = y;
+        document.getElementById('cfg-month').value = String(m);
+        onPeriodChange();
+        return;
+      }
+
+      // Pola Nama Bulan Indonesia (OKTOBER 2026, NOVEMBER 2026, dll)
+      const upper = text.toUpperCase();
+      for (let m = 1; m <= 12; m++) {
+        const regex = new RegExp(`${MONTH_NAMES[m]}\\s+(20\\d{2})`);
+        const match = upper.match(regex);
+        if (match) {
+          const y = parseInt(match[1], 10);
+          document.getElementById('cfg-year').value = y;
+          document.getElementById('cfg-month').value = String(m);
+          onPeriodChange();
+          return;
+        }
+      }
+    }
+
+    // Ekstraksi daftar NIS, Nama, dan rekap H, I, S, A dari baris teks PDF
+    function extractPeopleFromPdfLines(lines) {
+      const results = [];
+      const ignoreKeywords = [
+        'LAPORAN REKAPITULASI', 'SMK NEGERI', 'NAMA SISWA', 'SEMUA KELAS',
+        'RINGKASAN KEHADIRAN', 'TOTAL SISWA', 'PERSENTASE KEHADIRAN',
+        'DICETAK PADA', 'WALI KELAS', 'PENANGGUNG JAWAB', 'NIP/NIY', 'SEMESTER:'
+      ];
+
+      lines.forEach(line => {
+        const upperLine = line.toUpperCase();
+        if (ignoreKeywords.some(kw => upperLine.includes(kw))) return;
+
+        // Pola 1: Format Rekap Bulanan QR (No + NIS 8-12 digit + Nama + Semua Sesi + H I S A)
+        // Contoh: "1 0075915961 ADAM ALVAYAD Semua Sesi 0 0 0 0" atau "1 0075915961ADAM ALVAYAD Semua Sesi 0 0 0 0"
+        const qrRegex = /^(?:\d+\s+)?(\d{8,12})\s*([A-Z][A-Z\s.,'-]+?)\s+(?:Semua Sesi|Pagi|Siang|Sesi\s*\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/i;
+        const m1 = line.match(qrRegex);
+        if (m1) {
+          results.push({
+            nis: m1[1].trim(),
+            name: m1[2].trim(),
+            pdfH: parseInt(m1[3], 10) || 0,
+            pdfI: parseInt(m1[4], 10) || 0,
+            pdfS: parseInt(m1[5], 10) || 0,
+            pdfA: parseInt(m1[6], 10) || 0
+          });
+          return;
+        }
+
+        // Pola 2: Baris dengan NIS tanpa "Semua Sesi", misal "12 0102178801 ARJUNA LIMBONG 20 1 0 0"
+        const nisNameRegex = /^(?:\d+\s+)?(\d{8,12})\s*([A-Z][A-Z\s.,'-]{2,})$/i;
+        const m2 = line.match(nisNameRegex);
+        if (m2) {
+          results.push({
+            nis: m2[1].trim(),
+            name: m2[2].replace(/Semua Sesi.*/i, '').trim(),
+            pdfH: 0,
+            pdfI: 0,
+            pdfS: 0,
+            pdfA: 0
+          });
+          return;
+        }
+
+        // Pola 3: Nomor urut + Nama Guru/Siswa (seperti format REKAP ABSEN BULAN OKTOBER 2026)
+        const numNameRegex = /^(\d{1,3})\s+([A-Z][A-Za-z\s.,'-]{3,40}?)(?:\s+[HTISA]{3,}|\s+\d{1,3}\.\d{2})/;
+        const m3 = line.match(numNameRegex);
+        if (m3 && !m3[2].toUpperCase().includes('OCTOBER') && !m3[2].toUpperCase().includes('OKTOBER')) {
+          results.push({
+            nis: '',
+            name: m3[2].trim(),
+            pdfH: 0,
+            pdfI: 0,
+            pdfS: 0,
+            pdfA: 0
+          });
+        }
+      });
+
+      return results;
+    }
+
+    // Smart Fill 1: Distribusikan otomatis jumlah H, I, S, A dari PDF ke tanggal efektif
+    function smartDistributeFromPdfTotals(silent = false) {
+      if (appState.records.length === 0) {
+        showToast('Belum ada data peserta. Silakan upload PDF atau muat data contoh.', 'warning');
+        return;
+      }
+
+      const workDays = [];
+      for (let d = 1; d <= appState.daysInMonth; d++) {
+        if (!appState.sundays.includes(d)) {
+          workDays.push(d);
+        }
+      }
+
+      let anyPdfDataUsed = false;
+
+      appState.records.forEach(rec => {
+        const totalFromPdf = (rec.pdfH || 0) + (rec.pdfI || 0) + (rec.pdfS || 0) + (rec.pdfA || 0);
+        // Reset dulu
+        for (let d = 1; d <= appState.daysInMonth; d++) {
+          rec.days[d] = appState.sundays.includes(d) ? '-' : '';
+        }
+
+        if (totalFromPdf > 0) {
+          anyPdfDataUsed = true;
+          let idx = 0;
+          for (let i = 0; i < rec.pdfH && idx < workDays.length; i++, idx++) rec.days[workDays[idx]] = 'H';
+          for (let i = 0; i < rec.pdfI && idx < workDays.length; i++, idx++) rec.days[workDays[idx]] = 'I';
+          for (let i = 0; i < rec.pdfS && idx < workDays.length; i++, idx++) rec.days[workDays[idx]] = 'S';
+          for (let i = 0; i < rec.pdfA && idx < workDays.length; i++, idx++) rec.days[workDays[idx]] = 'A';
+        } else {
+          // Jika di PDF rekapnya masih 0 semua, isi otomatis hari efektif dengan H
+          workDays.forEach(d => {
+            rec.days[d] = 'H';
+          });
+        }
+      });
+
+      renderAll();
+      if (!silent) {
+        if (anyPdfDataUsed) {
+          showToast('Total H, I, S, A dari PDF berhasil didistribusikan ke kalender!', 'success');
+        } else {
+          showToast('Nilai rekap di PDF bernilai 0, semua hari efektif otomatis diisi Hadir (H).', 'info');
+        }
+      }
+    }
+
+    // Smart Fill 2: Isi Semua Hari Efektif dengan Hadir (H)
+    function fillAllPresent() {
+      if (appState.records.length === 0) return;
+      appState.records.forEach(rec => {
+        for (let d = 1; d <= appState.daysInMonth; d++) {
+          rec.days[d] = appState.sundays.includes(d) ? '-' : 'H';
+        }
+      });
+      renderAll();
+      showToast('Seluruh hari efektif (Senin–Sabtu) diisi Hadir (H).', 'success');
+    }
+
+    // Smart Fill 3: Simulasi Variasi Realistis (H, T, I, S) seperti contoh Oktober 2026
+    function simulateRealisticAttendance() {
+      if (appState.records.length === 0) return;
+      appState.records.forEach((rec, rIdx) => {
+        for (let d = 1; d <= appState.daysInMonth; d++) {
+          if (appState.sundays.includes(d)) {
+            rec.days[d] = '-';
+            continue;
+          }
+          // Pola deterministik bervariasi agar tampak alami
+          const hash = (rIdx * 7 + d * 13) % 40;
+          if (hash === 0) rec.days[d] = 'I';
+          else if (hash === 1) rec.days[d] = 'S';
+          else if (hash === 2 || hash === 3) rec.days[d] = 'T';
+          else rec.days[d] = 'H';
+        }
+      });
+      renderAll();
+      showToast('Simulasi variasi presensi (H, T, I, S) diterapkan!', 'success');
+    }
+
+    // Reset Grid
+    function resetAllGrid() {
+      if (appState.records.length === 0) return;
+      appState.records.forEach(rec => {
+        for (let d = 1; d <= appState.daysInMonth; d++) {
+          rec.days[d] = appState.sundays.includes(d) ? '-' : '';
+        }
+      });
+      renderAll();
+      showToast('Grid status harian dikosongkan (kecuali hari Minggu).', 'info');
+    }
+
+    // Klik sel individu untuk siklus status: H -> T -> I -> S -> A -> -
+    function toggleCellStatus(recordIndex, day) {
+      const rec = appState.records[recordIndex];
+      if (!rec) return;
+      const current = rec.days[day] || '';
+      const nextIdx = (STATUS_CYCLE.indexOf(current) + 1) % STATUS_CYCLE.length;
+      rec.days[day] = STATUS_CYCLE[nextIdx];
+      renderAll();
+    }
+
+    // Klik header tanggal untuk mengubah status 1 kolom penuh sekaligus
+    function toggleColumnStatus(day) {
+      if (appState.records.length === 0) return;
+      // Cek status mayoritas di kolom tersebut
+      const firstStatus = appState.records[0].days[day] || '';
+      let nextStatus = 'H';
+      if (firstStatus === 'H') nextStatus = '-';
+      else if (firstStatus === '-') nextStatus = 'H';
+      else nextStatus = 'H';
+
+      appState.records.forEach(rec => {
+        rec.days[day] = nextStatus;
+      });
+      renderAll();
+      showToast(`Tanggal ${day} diubah menjadi '${nextStatus === '-' ? 'Libur / Tanggal Merah (-)' : 'Hadir (H)'}' untuk semua peserta.`, 'info');
+    }
+
+    // Cek apakah kolom tanggal tertentu merupakan hari libur (Minggu atau seluruh baris bernilai '-')
+    function isHolidayColumn(day, records = appState.records) {
+      if (appState.sundays.includes(day)) return true;
+      if (records.length > 0 && records.every(r => r.days[day] === '-')) return true;
+      return false;
+    }
+
+    // Hitung statistik H, T, I, S, A dan Persentase per baris
+    function calculateRowStats(rec) {
+      let H = 0, T = 0, I = 0, S = 0, A = 0;
+      let effectiveDaysCount = 0;
+
+      for (let d = 1; d <= appState.daysInMonth; d++) {
+        const st = rec.days[d];
+        if (st && st !== '-') {
+          effectiveDaysCount++;
+        }
+        if (st === 'H') H++;
+        else if (st === 'T') T++;
+        else if (st === 'I') I++;
+        else if (st === 'S') S++;
+        else if (st === 'A') A++;
+      }
+
+      // Gunakan hari efektif dari grid yang terisi (atau fallback ke jumlah hari non-Minggu)
+      const nonSundayDays = appState.daysInMonth - appState.sundays.length;
+      const denominator = effectiveDaysCount > 0 ? effectiveDaysCount : nonSundayDays;
+
+      const formula = document.getElementById('cfg-formula').value;
+      const numerator = formula === 'H_ONLY' ? H : (H + T);
+      const percentage = denominator > 0 ? ((numerator / denominator) * 100).toFixed(2) : '0.00';
+
+      return { H, T, I, S, A, percentage, denominator };
+    }
+
+    // Render Keseluruhan (Header, Editor Table, Print Table, Badges)
+    function renderAll() {
+      const nonSundayDays = appState.daysInMonth - appState.sundays.length;
+      document.getElementById('effective-days-badge').textContent = `Hari Efektif Kalender: ${nonSundayDays} Hari`;
+      document.getElementById('data-count-badge').textContent = `${appState.records.length} Peserta`;
+
+      const searchQuery = (document.getElementById('search-input').value || '').toLowerCase().trim();
+      const filteredRecords = appState.records
+        .map((rec, originalIndex) => ({ rec, originalIndex }))
+        .filter(({ rec }) =>
+          rec.name.toLowerCase().includes(searchQuery) ||
+          (rec.nis && rec.nis.toLowerCase().includes(searchQuery))
+        );
+
+      renderEditorTable(filteredRecords);
+      renderPrintTable(appState.records); // Tabel cetak selalu menampilkan seluruh data
+      lucide.createIcons();
+    }
+
+    // Render Tabel Editor Interaktif
+    function renderEditorTable(filteredRecords) {
+      const thead = document.getElementById('editor-thead');
+      const tbody = document.getElementById('editor-tbody');
+
+      // Bangun Header Tanggal 1..daysInMonth
+      let dayHeadersHtml = '';
+      for (let d = 1; d <= appState.daysInMonth; d++) {
+        const isHoliday = isHolidayColumn(d);
+        const dayName = DAY_SHORT[new Date(appState.year, appState.month - 1, d).getDay()];
+        dayHeadersHtml += `
+          <th onclick="toggleColumnStatus(${d})" title="Klik untuk ubah status seluruh peserta di tanggal ${d}"
+              class="cursor-pointer border-l border-slate-700 px-1 py-1.5 text-center min-w-[30px] transition ${isHoliday ? 'bg-red-700 text-white hover:bg-red-600' : 'hover:bg-slate-700'}">
+            <div class="text-[11px] font-bold leading-tight">${d}</div>
+            <div class="text-[9px] font-normal ${isHoliday ? 'text-red-100 font-semibold' : 'opacity-75'}">${dayName}</div>
+          </th>
+        `;
+      }
+
+      thead.innerHTML = `
+        <tr>
+          <th rowspan="2" class="sticky-col-no bg-slate-800 px-2 py-2 text-center w-[42px] border-r border-slate-700">No</th>
+          <th rowspan="2" class="sticky-col-nama bg-slate-800 px-3 py-2 text-left min-w-[210px] border-r border-slate-700">Nama Peserta / NIS</th>
+          <th colspan="${appState.daysInMonth}" class="py-1 text-center text-[11px] uppercase tracking-wider bg-slate-900 border-b border-slate-700">
+            Tanggal (${MONTH_NAMES[appState.month]} ${appState.year}) — Klik Tanggal untuk Ubah Massal
+          </th>
+          <th colspan="5" class="py-1 text-center text-[11px] uppercase tracking-wider bg-slate-900 border-l border-b border-slate-700">Jumlah</th>
+          <th rowspan="2" class="px-2 py-2 text-center bg-slate-900 border-l border-slate-700 min-w-[64px]">Persen (%)</th>
+          <th rowspan="2" class="px-2 py-2 text-center bg-slate-800 border-l border-slate-700 min-w-[64px]">Aksi</th>
+        </tr>
+        <tr>
+          ${dayHeadersHtml}
+          <th class="border-l border-slate-700 px-1.5 py-1 text-center bg-emerald-950 text-emerald-300 w-7">H</th>
+          <th class="border-l border-slate-700 px-1.5 py-1 text-center bg-amber-950 text-amber-300 w-7">T</th>
+          <th class="border-l border-slate-700 px-1.5 py-1 text-center bg-blue-950 text-blue-300 w-7">I</th>
+          <th class="border-l border-slate-700 px-1.5 py-1 text-center bg-purple-950 text-purple-300 w-7">S</th>
+          <th class="border-l border-slate-700 px-1.5 py-1 text-center bg-red-950 text-red-300 w-7">A</th>
+        </tr>
+      `;
+
+      if (filteredRecords.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="${appState.daysInMonth + 9}" class="py-12 text-center text-slate-500">
+              <div class="flex flex-col items-center justify-center gap-2">
+                <i data-lucide="inbox" class="w-10 h-10 text-slate-300"></i>
+                <p class="text-sm font-semibold text-slate-600">Belum ada data peserta</p>
+                <p class="text-xs">Upload file PDF rekap bulanan atau klik <strong>"Muat Contoh 85 Siswa (Nov 2026)"</strong> di pojok kanan atas.</p>
+              </div>
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      let bodyHtml = '';
+      filteredRecords.forEach(({ rec, originalIndex }, displayIdx) => {
+        const stats = calculateRowStats(rec);
+        let cellsHtml = '';
+
+        for (let d = 1; d <= appState.daysInMonth; d++) {
+          const val = rec.days[d] || '';
+          const isHoliday = isHolidayColumn(d);
+          const statusClass =
+            val === 'H' ? 'status-H font-bold' :
+            val === 'T' ? 'status-T font-bold' :
+            val === 'I' ? 'status-I font-bold' :
+            val === 'S' ? 'status-S font-bold' :
+            val === 'A' ? 'status-A font-bold' :
+            val === '-' ? 'status-LIBUR font-bold' : 'bg-white text-slate-300 hover:bg-slate-100';
+
+          cellsHtml += `
+            <td onclick="toggleCellStatus(${originalIndex}, ${d})"
+                class="border-l border-slate-200 text-center cursor-pointer transition hover:brightness-95 p-0.5 ${isHoliday || val === '-' ? 'bg-red-600 border-red-700' : ''}">
+              <div class="w-6 h-6 mx-auto rounded flex items-center justify-center text-[11px] border ${statusClass}">
+                ${val || '·'}
+              </div>
+            </td>
+          `;
+        }
+
+        const pctNum = parseFloat(stats.percentage);
+        const pctBadgeClass =
+          pctNum >= 90 ? 'text-emerald-700 bg-emerald-50' :
+          pctNum >= 75 ? 'text-amber-700 bg-amber-50' : 'text-red-700 bg-red-50';
+
+        bodyHtml += `
+          <tr class="hover:bg-slate-50/90 group">
+            <td class="sticky-col-no bg-white group-hover:bg-slate-50 px-2 py-1.5 text-center font-semibold text-slate-600 border-r border-slate-200">
+              ${originalIndex + 1}
+            </td>
+            <td class="sticky-col-nama bg-white group-hover:bg-slate-50 px-3 py-1.5 border-r border-slate-200">
+              <div class="font-semibold text-slate-800 truncate max-w-[200px]" title="${rec.name}">${rec.name}</div>
+              ${rec.nis ? `<div class="text-[10px] text-slate-400 font-mono">${rec.nis}</div>` : ''}
+            </td>
+            ${cellsHtml}
+            <td class="border-l border-slate-300 px-1.5 py-1.5 text-center font-bold text-emerald-700 bg-emerald-50/40">${stats.H}</td>
+            <td class="border-l border-slate-200 px-1.5 py-1.5 text-center font-bold text-amber-700 bg-amber-50/40">${stats.T}</td>
+            <td class="border-l border-slate-200 px-1.5 py-1.5 text-center font-bold text-blue-700 bg-blue-50/40">${stats.I}</td>
+            <td class="border-l border-slate-200 px-1.5 py-1.5 text-center font-bold text-purple-700 bg-purple-50/40">${stats.S}</td>
+            <td class="border-l border-slate-200 px-1.5 py-1.5 text-center font-bold text-red-700 bg-red-50/40">${stats.A}</td>
+            <td class="border-l border-slate-300 px-2 py-1.5 text-center font-bold ${pctBadgeClass}">
+              ${stats.percentage}%
+            </td>
+            <td class="border-l border-slate-200 px-1.5 py-1.5 text-center">
+              <div class="flex items-center justify-center gap-1">
+                <button onclick="openEditPersonModal(${originalIndex})" title="Edit Nama/NIS" class="p-1 rounded hover:bg-blue-100 text-blue-600">
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                </button>
+                <button onclick="deletePerson(${originalIndex})" title="Hapus Baris" class="p-1 rounded hover:bg-red-100 text-red-600">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </td>
+          </tr>
+        `;
+      });
+
+      tbody.innerHTML = bodyHtml;
+    }
+
+    // Render Tabel Pratinjau Cetak Resmi (Mirip Format Laporan Presensi Oktober 2026)
+    function renderPrintTable(records) {
+      const thead = document.getElementById('print-thead');
+      const tbody = document.getElementById('print-tbody');
+      const nameColLabel = document.getElementById('cfg-name-label').value || 'Nama Siswa';
+
+      let dayColsHtml = '';
+      for (let d = 1; d <= appState.daysInMonth; d++) {
+        const isHoliday = isHolidayColumn(d, records);
+        dayColsHtml += `<th class="border border-slate-800 px-0.5 py-1 text-center w-[22px] ${isHoliday ? 'bg-red-600 text-white font-bold' : ''}">${d}</th>`;
+      }
+
+      thead.innerHTML = `
+        <tr>
+          <th rowspan="2" class="border border-slate-800 px-1.5 py-1 w-8">No</th>
+          <th rowspan="2" class="border border-slate-800 px-2 py-1 text-left min-w-[165px]">${nameColLabel}</th>
+          <th colspan="${appState.daysInMonth}" class="border border-slate-800 py-1 text-center">Tanggal</th>
+          <th colspan="5" class="border border-slate-800 py-1 text-center">Jumlah</th>
+          <th rowspan="2" class="border border-slate-800 px-1.5 py-1 w-14">Persentase<br/>(%)</th>
+        </tr>
+        <tr>
+          ${dayColsHtml}
+          <th class="border border-slate-800 px-1 py-0.5 w-6">H</th>
+          <th class="border border-slate-800 px-1 py-0.5 w-6">T</th>
+          <th class="border border-slate-800 px-1 py-0.5 w-6">I</th>
+          <th class="border border-slate-800 px-1 py-0.5 w-6">S</th>
+          <th class="border border-slate-800 px-1 py-0.5 w-6">A</th>
+        </tr>
+      `;
+
+      if (records.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="${appState.daysInMonth + 8}" class="border border-slate-800 py-6 text-center text-slate-500">Belum ada data untuk ditampilkan.</td></tr>`;
+        return;
+      }
+
+      let rowsHtml = '';
+      records.forEach((rec, idx) => {
+        const stats = calculateRowStats(rec);
+        let dayCells = '';
+        for (let d = 1; d <= appState.daysInMonth; d++) {
+          const val = rec.days[d] || '';
+          const isHoliday = isHolidayColumn(d, records);
+          const cellBg =
+            isHoliday || val === '-' ? 'bg-red-600 text-white font-bold' :
+            val === 'T' ? 'bg-amber-50 font-semibold' :
+            val === 'I' ? 'bg-blue-50 font-semibold' :
+            val === 'S' ? 'bg-purple-50 font-semibold' :
+            val === 'A' ? 'bg-red-50 text-red-700 font-bold' : '';
+
+          dayCells += `<td class="border border-slate-800 px-0.5 py-0.5 text-center ${cellBg}">${val}</td>`;
+        }
+
+        rowsHtml += `
+          <tr>
+            <td class="border border-slate-800 px-1 py-0.5 text-center">${idx + 1}</td>
+            <td class="border border-slate-800 px-1.5 py-0.5 text-left font-medium whitespace-nowrap">${rec.name}</td>
+            ${dayCells}
+            <td class="border border-slate-800 px-1 py-0.5 text-center font-semibold">${stats.H}</td>
+            <td class="border border-slate-800 px-1 py-0.5 text-center font-semibold">${stats.T}</td>
+            <td class="border border-slate-800 px-1 py-0.5 text-center font-semibold">${stats.I}</td>
+            <td class="border border-slate-800 px-1 py-0.5 text-center font-semibold">${stats.S}</td>
+            <td class="border border-slate-800 px-1 py-0.5 text-center font-semibold">${stats.A}</td>
+            <td class="border border-slate-800 px-1.5 py-0.5 text-center font-bold">${stats.percentage}</td>
+          </tr>
+        `;
+      });
+
+      tbody.innerHTML = rowsHtml;
+    }
+
+    // Generator PDF Vektor Langsung Menggunakan jsPDF + AutoTable (Menggantikan window.print yang diblokir iframe)
+    function generateAndDownloadPdf() {
+      if (appState.records.length === 0) {
+        showToast('Tidak ada data untuk diunduh. Silakan muat data terlebih dahulu.', 'warning');
+        return;
+      }
+
+      if (!window.jspdf || !window.jspdf.jsPDF) {
+        showToast('Pustaka PDF sedang dimuat, coba klik kembali dalam beberapa detik.', 'warning');
+        return;
+      }
+
+      const btn = document.getElementById('btn-download-pdf');
+      const btnText = document.getElementById('btn-download-pdf-text');
+      const originalText = btnText.textContent;
+      btn.disabled = true;
+      btnText.textContent = 'Membuat PDF...';
+
+      setTimeout(() => {
+        try {
+          const { jsPDF } = window.jspdf;
+          // Buat dokumen A4 Landscape (297mm x 210mm)
+          const doc = new jsPDF({
+            orientation: 'landscape',
+            unit: 'mm',
+            format: 'a4'
+          });
+
+          const schoolName = (document.getElementById('cfg-school').value || 'SMK NEGERI 1 SINGKIL UTARA').toUpperCase();
+          const reportTitle = (document.getElementById('cfg-title').value || `LAPORAN PRESENSI ${MONTH_NAMES[appState.month]} ${appState.year}`).toUpperCase();
+          const subtitle = document.getElementById('cfg-subtitle').value || '';
+          const nameColLabel = document.getElementById('cfg-name-label').value || 'Nama Siswa';
+          const datePlace = document.getElementById('cfg-date-place').value || '';
+          const signerRole = document.getElementById('cfg-signer-role').value || 'Kepala Sekolah';
+          const signerName = document.getElementById('cfg-signer-name').value || '';
+          const signerNip = document.getElementById('cfg-signer-nip').value || '';
+
+          const pageWidth = doc.internal.pageSize.getWidth();
+          const pageHeight = doc.internal.pageSize.getHeight();
+
+          // Judul Kop Laporan
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(12);
+          doc.setTextColor(15, 23, 42);
+          doc.text(schoolName, pageWidth / 2, 11, { align: 'center' });
+
+          doc.setFontSize(10.5);
+          doc.text(reportTitle, pageWidth / 2, 16, { align: 'center' });
+
+          if (subtitle) {
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8.5);
+            doc.setTextColor(71, 85, 105);
+            doc.text(subtitle, pageWidth / 2, 20.5, { align: 'center' });
+          }
+
+          // Susun Header Tabel Bertingkat (Rowspan & Colspan)
+          const headRow1 = [
+            { content: 'No', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } },
+            { content: nameColLabel, rowSpan: 2, styles: { halign: 'left', valign: 'middle' } },
+            { content: 'Tanggal', colSpan: appState.daysInMonth, styles: { halign: 'center' } },
+            { content: 'Jumlah', colSpan: 5, styles: { halign: 'center' } },
+            { content: 'Persentase\n(%)', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } }
+          ];
+
+          const headRow2 = [];
+          for (let d = 1; d <= appState.daysInMonth; d++) {
+            const isHoliday = isHolidayColumn(d);
+            headRow2.push({
+              content: String(d),
+              styles: {
+                halign: 'center',
+                fillColor: isHoliday ? [220, 38, 38] : [241, 245, 249],
+                textColor: isHoliday ? [255, 255, 255] : [15, 23, 42]
+              }
+            });
+          }
+          ['H', 'T', 'I', 'S', 'A'].forEach(code => {
+            headRow2.push({
+              content: code,
+              styles: { halign: 'center', fillColor: [226, 232, 240] }
+            });
+          });
+
+          // Susun Baris Data Tabel
+          const bodyRows = appState.records.map((rec, idx) => {
+            const stats = calculateRowStats(rec);
+            const row = [String(idx + 1), rec.name];
+            for (let d = 1; d <= appState.daysInMonth; d++) {
+              row.push(rec.days[d] || '');
+            }
+            row.push(
+              String(stats.H),
+              String(stats.T),
+              String(stats.I),
+              String(stats.S),
+              String(stats.A),
+              stats.percentage
+            );
+            return row;
+          });
+
+          // Hitung Lebar Kolom Dinamis agar pas di A4 Landscape (Margin kiri/kanan 8mm -> lebar area 281mm)
+          const marginLR = 8;
+          const usableWidth = pageWidth - marginLR * 2; // 281mm
+          const noColW = 7.5;
+          const nameColW = 46;
+          const summaryColW = 5.8; // 5 kolom (H, T, I, S, A) = 29mm
+          const pctColW = 14.5;
+          const remainingForDays = usableWidth - (noColW + nameColW + summaryColW * 5 + pctColW);
+          const dayColW = remainingForDays / appState.daysInMonth;
+
+          const columnStyles = {
+            0: { cellWidth: noColW, halign: 'center' },
+            1: { cellWidth: nameColW, halign: 'left' }
+          };
+
+          for (let d = 1; d <= appState.daysInMonth; d++) {
+            columnStyles[1 + d] = { cellWidth: dayColW, halign: 'center' };
+          }
+          const sumStartIdx = 2 + appState.daysInMonth;
+          for (let s = 0; s < 5; s++) {
+            columnStyles[sumStartIdx + s] = { cellWidth: summaryColW, halign: 'center', fontStyle: 'bold' };
+          }
+          columnStyles[sumStartIdx + 5] = { cellWidth: pctColW, halign: 'center', fontStyle: 'bold' };
+
+          // Render Tabel dengan AutoTable
+          doc.autoTable({
+            startY: subtitle ? 23 : 19,
+            margin: { left: marginLR, right: marginLR, top: 12, bottom: 14 },
+            head: [headRow1, headRow2],
+            body: bodyRows,
+            theme: 'grid',
+            styles: {
+              font: 'helvetica',
+              fontSize: 6.5,
+              cellPadding: { top: 1.1, right: 0.6, bottom: 1.1, left: 0.6 },
+              lineColor: [30, 41, 59],
+              lineWidth: 0.15,
+              textColor: [15, 23, 42],
+              valign: 'middle'
+            },
+            headStyles: {
+              fillColor: [241, 245, 249],
+              textColor: [15, 23, 42],
+              fontStyle: 'bold',
+              fontSize: 6.5,
+              lineColor: [30, 41, 59],
+              lineWidth: 0.2
+            },
+            columnStyles: columnStyles,
+            didParseCell: function(data) {
+              if (data.section === 'body') {
+                const colIdx = data.column.index;
+                // Kolom tanggal
+                if (colIdx >= 2 && colIdx < 2 + appState.daysInMonth) {
+                  const dayNum = colIdx - 1;
+                  const val = data.cell.raw;
+                  if (isHolidayColumn(dayNum) || val === '-') {
+                    data.cell.styles.fillColor = [220, 38, 38];
+                    data.cell.styles.textColor = [255, 255, 255];
+                    data.cell.styles.fontStyle = 'bold';
+                  } else if (val === 'T') {
+                    data.cell.styles.fillColor = [254, 249, 195];
+                    data.cell.styles.textColor = [133, 77, 14];
+                    data.cell.styles.fontStyle = 'bold';
+                  } else if (val === 'I') {
+                    data.cell.styles.fillColor = [219, 234, 254];
+                    data.cell.styles.textColor = [30, 64, 175];
+                    data.cell.styles.fontStyle = 'bold';
+                  } else if (val === 'S') {
+                    data.cell.styles.fillColor = [243, 232, 255];
+                    data.cell.styles.textColor = [107, 33, 168];
+                    data.cell.styles.fontStyle = 'bold';
+                  } else if (val === 'A') {
+                    data.cell.styles.fillColor = [254, 226, 226];
+                    data.cell.styles.textColor = [153, 27, 27];
+                    data.cell.styles.fontStyle = 'bold';
+                  }
+                }
+              }
+            },
+            didDrawPage: function(data) {
+              // Footer Nomor Halaman & Waktu Cetak
+              doc.setFontSize(7);
+              doc.setFont('helvetica', 'italic');
+              doc.setTextColor(100, 116, 139);
+              const now = new Date();
+              const printTimeStr = `Dicetak: ${now.getDate()} ${MONTH_NAMES_TITLE[now.getMonth() + 1]} ${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+              doc.text(printTimeStr, marginLR, pageHeight - 6);
+              doc.text(`Halaman ${data.pageNumber}`, pageWidth - marginLR, pageHeight - 6, { align: 'right' });
+            }
+          });
+
+          // Blok Pengesahan / Tanda Tangan di Akhir Tabel
+          let finalY = doc.lastAutoTable.finalY + 6;
+          if (finalY + 34 > pageHeight - 10) {
+            doc.addPage();
+            finalY = 16;
+          }
+
+          // Keterangan singkatan di kiri bawah
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.5);
+          doc.setTextColor(30, 41, 59);
+          doc.text('Keterangan Singkatan:', marginLR, finalY + 3);
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7);
+          doc.text('H = Hadir   |   T = Terlambat   |   I = Izin   |   S = Sakit   |   A = Alfa   |   - = Libur / Hari Minggu', marginLR, finalY + 7.5);
+
+          // Blok Tanda Tangan Kepala Sekolah di kanan bawah
+          const signCenterX = pageWidth - 45;
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(8.5);
+          doc.setTextColor(15, 23, 42);
+          doc.text(datePlace, signCenterX, finalY + 3, { align: 'center' });
+          doc.text(signerRole, signCenterX, finalY + 7.5, { align: 'center' });
+
+          // Jika pengguna mengunggah gambar TTD/Stempel, tempelkan di PDF
+          const ttdImgEl = document.getElementById('print-ttd-img');
+          if (ttdImgEl && !ttdImgEl.classList.contains('hidden') && ttdImgEl.src && ttdImgEl.src.startsWith('data:image')) {
+            try {
+              const imgFormat = ttdImgEl.src.includes('image/png') ? 'PNG' : 'JPEG';
+              doc.addImage(ttdImgEl.src, imgFormat, signCenterX - 14, finalY + 9, 28, 14);
+            } catch (imgErr) {
+              console.warn('Gagal menyisipkan gambar TTD ke PDF:', imgErr);
+            }
+          }
+
+          const nameY = finalY + 25;
+          doc.setFont('helvetica', 'bold');
+          doc.text(signerName, signCenterX, nameY, { align: 'center' });
+
+          // Garis bawah nama penandatangan
+          const nameWidth = doc.getTextWidth(signerName);
+          doc.setLineWidth(0.25);
+          doc.line(signCenterX - nameWidth / 2, nameY + 0.8, signCenterX + nameWidth / 2, nameY + 0.8);
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(8);
+          doc.text(signerNip, signCenterX, nameY + 4.5, { align: 'center' });
+
+          // Unduh File PDF secara langsung
+          const fileName = `LAPORAN_PRESENSI_${MONTH_NAMES[appState.month]}_${appState.year}.pdf`;
+          doc.save(fileName);
+
+          showToast(`File "${fileName}" berhasil diunduh!`, 'success');
+        } catch (err) {
+          console.error('Error generating PDF:', err);
+          showToast(`Gagal membuat PDF: ${err.message}`, 'error');
+        } finally {
+          btn.disabled = false;
+          btnText.textContent = originalText;
+        }
+      }, 60);
+    }
+
+    // Export ke Excel (.xlsx) menggunakan SheetJS
+    function exportToExcel() {
+      if (appState.records.length === 0) {
+        showToast('Tidak ada data untuk diekspor ke Excel.', 'warning');
+        return;
+      }
+
+      const schoolName = document.getElementById('cfg-school').value;
+      const reportTitle = document.getElementById('cfg-title').value;
+      const subtitle = document.getElementById('cfg-subtitle').value;
+
+      const wsData = [
+        [schoolName],
+        [reportTitle],
+        [subtitle],
+        []
+      ];
+
+      // Header Kolom
+      const headerRow1 = ['No', 'NIS / ID', 'Nama Peserta'];
+      for (let d = 1; d <= appState.daysInMonth; d++) {
+        headerRow1.push(d);
+      }
+      headerRow1.push('H', 'T', 'I', 'S', 'A', 'Persentase (%)');
+      wsData.push(headerRow1);
+
+      // Isi Data
+      appState.records.forEach((rec, idx) => {
+        const stats = calculateRowStats(rec);
+        const row = [idx + 1, rec.nis || '-', rec.name];
+        for (let d = 1; d <= appState.daysInMonth; d++) {
+          row.push(rec.days[d] || '');
+        }
+        row.push(stats.H, stats.T, stats.I, stats.S, stats.A, `${stats.percentage}%`);
+        wsData.push(row);
+      });
+
+      // Blok Tanda Tangan di bagian bawah Excel
+      wsData.push([]);
+      wsData.push(['', '', document.getElementById('cfg-date-place').value]);
+      wsData.push(['', '', 'Kepala Sekolah']);
+      wsData.push([]);
+      wsData.push([]);
+      wsData.push(['', '', document.getElementById('cfg-signer-name').value]);
+      wsData.push(['', '', document.getElementById('cfg-signer-nip').value]);
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet(wsData);
+      XLSX.utils.book_append_sheet(wb, ws, 'Rekap Presensi');
+
+      const fileName = `Rekap_Presensi_${MONTH_NAMES[appState.month]}_${appState.year}.xlsx`;
+      XLSX.writeFile(wb, fileName);
+      showToast(`File Excel "${fileName}" berhasil diunduh!`, 'success');
+    }
+
+    // Upload Gambar TTD / Stempel
+    function handleTtdUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const img = document.getElementById('print-ttd-img');
+        img.src = e.target.result;
+        img.classList.remove('hidden');
+        document.getElementById('btn-remove-ttd').classList.remove('hidden');
+        showToast('Gambar tanda tangan/stempel berhasil dipasang di pratinjau cetak.', 'success');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function removeTtdImage() {
+      const img = document.getElementById('print-ttd-img');
+      img.src = '';
+      img.classList.add('hidden');
+      document.getElementById('btn-remove-ttd').classList.add('hidden');
+      document.getElementById('ttd-upload').value = '';
+    }
+
+    // Modal Tambah / Edit Peserta
+    function openAddPersonModal() {
+      document.getElementById('person-modal-title').textContent = 'Tambah Peserta Baru';
+      document.getElementById('edit-person-index').value = '-1';
+      document.getElementById('input-person-nis').value = '';
+      document.getElementById('input-person-name').value = '';
+      document.getElementById('input-pdf-h').value = '0';
+      document.getElementById('input-pdf-i').value = '0';
+      document.getElementById('input-pdf-s').value = '0';
+      document.getElementById('input-pdf-a').value = '0';
+
+      const modal = document.getElementById('person-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function openEditPersonModal(index) {
+      const rec = appState.records[index];
+      if (!rec) return;
+      document.getElementById('person-modal-title').textContent = 'Edit Data Peserta';
+      document.getElementById('edit-person-index').value = index;
+      document.getElementById('input-person-nis').value = rec.nis || '';
+      document.getElementById('input-person-name').value = rec.name || '';
+      document.getElementById('input-pdf-h').value = rec.pdfH || 0;
+      document.getElementById('input-pdf-i').value = rec.pdfI || 0;
+      document.getElementById('input-pdf-s').value = rec.pdfS || 0;
+      document.getElementById('input-pdf-a').value = rec.pdfA || 0;
+
+      const modal = document.getElementById('person-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closePersonModal() {
+      const modal = document.getElementById('person-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function savePersonModal() {
+      const idx = parseInt(document.getElementById('edit-person-index').value, 10);
+      const nis = document.getElementById('input-person-nis').value.trim();
+      const name = document.getElementById('input-person-name').value.trim();
+      const pdfH = parseInt(document.getElementById('input-pdf-h').value, 10) || 0;
+      const pdfI = parseInt(document.getElementById('input-pdf-i').value, 10) || 0;
+      const pdfS = parseInt(document.getElementById('input-pdf-s').value, 10) || 0;
+      const pdfA = parseInt(document.getElementById('input-pdf-a').value, 10) || 0;
+
+      if (!name) {
+        showToast('Nama lengkap tidak boleh kosong.', 'warning');
+        return;
+      }
+
+      if (idx >= 0 && appState.records[idx]) {
+        appState.records[idx].nis = nis;
+        appState.records[idx].name = name;
+        appState.records[idx].pdfH = pdfH;
+        appState.records[idx].pdfI = pdfI;
+        appState.records[idx].pdfS = pdfS;
+        appState.records[idx].pdfA = pdfA;
+        showToast('Data peserta diperbarui.', 'success');
+      } else {
+        appState.records.push({
+          id: appState.records.length + 1,
+          nis,
+          name,
+          pdfH,
+          pdfI,
+          pdfS,
+          pdfA,
+          days: createDefaultDaysMap(appState.daysInMonth, appState.sundays, true)
+        });
+        showToast(`"${name}" berhasil ditambahkan.`, 'success');
+      }
+
+      closePersonModal();
+      renderAll();
+    }
+
+    function deletePerson(index) {
+      const target = appState.records[index];
+      if (!target) return;
+      appState.records.splice(index, 1);
+      renderAll();
+      showToast(`"${target.name}" dihapus dari daftar.`, 'info');
+    }
+
+    // Modal Tempel Daftar Nama Massal
+    function openBulkTextModal() {
+      const modal = document.getElementById('bulk-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeBulkTextModal() {
+      const modal = document.getElementById('bulk-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function processBulkText() {
+      const raw = document.getElementById('bulk-textarea').value.trim();
+      const replaceExisting = document.getElementById('bulk-replace-check').checked;
+      if (!raw) {
+        showToast('Silakan masukkan minimal satu nama.', 'warning');
+        return;
+      }
+
+      const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const newEntries = lines.map((line, i) => {
+        const match = line.match(/^(\d{6,14})[\s,;\t]+(.+)$/);
+        if (match) {
+          return {
+            id: i + 1,
+            nis: match[1].trim(),
+            name: match[2].trim(),
+            pdfH: 0, pdfI: 0, pdfS: 0, pdfA: 0,
+            days: createDefaultDaysMap(appState.daysInMonth, appState.sundays, true)
+          };
+        }
+        return {
+          id: i + 1,
+          nis: '',
+          name: line,
+          pdfH: 0, pdfI: 0, pdfS: 0, pdfA: 0,
+          days: createDefaultDaysMap(appState.daysInMonth, appState.sundays, true)
+        };
+      });
+
+      if (replaceExisting) {
+        appState.records = newEntries;
+      } else {
+        appState.records = appState.records.concat(newEntries);
+      }
+
+      document.getElementById('bulk-textarea').value = '';
+      closeBulkTextModal();
+      renderAll();
+      showToast(`Berhasil mengimpor ${newEntries.length} nama!`, 'success');
+    }
+
+    function clearAllData() {
+      appState.records = [];
+      document.getElementById('pdf-status-box').classList.add('hidden');
+      document.getElementById('pdf-file-input').value = '';
+      renderAll();
+      showToast('Semua data daftar peserta telah dikosongkan.', 'info');
+    }
+
+    // Inisialisasi Awal saat Halaman Dimuat
+    window.addEventListener('DOMContentLoaded', () => {
+      // Muat otomatis contoh 85 siswa dari PDF November 2026 agar langsung siap digunakan
+      loadSampleData85();
+    });
+  </script>
+</body>
+</html>
