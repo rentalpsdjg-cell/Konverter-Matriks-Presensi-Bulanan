@@ -213,6 +213,11 @@
               <i data-lucide="clipboard-paste" class="w-3.5 h-3.5 text-blue-600"></i>
               Tempel Daftar Nama
             </button>
+            <label for="csv-master-input" title="Upload file CSV Master untuk melengkapi nama lengkap & gelar otomatis" class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition">
+              <i data-lucide="award" class="w-3.5 h-3.5 text-amber-600"></i>
+              <span>Sync Gelar (CSV)</span>
+              <input id="csv-master-input" type="file" accept=".csv,text/csv" class="hidden" onchange="handleCsvMasterUpload(event)" />
+            </label>
           </div>
           <button onclick="clearAllData()" class="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold flex items-center gap-1.5 transition">
             <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
@@ -564,6 +569,33 @@
     // Urutan siklus status saat diklik di sel
     const STATUS_CYCLE = ['H', 'T', 'I', 'S', 'A', '-'];
 
+    // Fungsi Notifikasi Toast
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+
+      const styles = {
+        success: 'bg-emerald-600 text-white border-emerald-500',
+        error: 'bg-red-600 text-white border-red-500',
+        warning: 'bg-amber-500 text-slate-900 border-amber-400',
+        info: 'bg-slate-800 text-white border-slate-700'
+      };
+
+      const toast = document.createElement('div');
+      toast.className = `px-4 py-2.5 rounded-xl shadow-lg border text-xs sm:text-sm font-medium flex items-center gap-2 transition-all duration-300 transform translate-y-2 opacity-0 ${styles[type] || styles.info}`;
+      toast.textContent = message;
+
+      container.appendChild(toast);
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
     // State Utama Aplikasi
     let appState = {
       month: 11,
@@ -665,39 +697,131 @@
 
     // Data Contoh Guru Oktober 2026 (Sesuai file REKAP ABSEN BULAN OKTOBER 2026.pdf)
     const SAMPLE_34_TEACHERS = [
-      "Abdullah sani. ST. Spdi", "Agung iryanto", "AHMAD PADHIL SYAHPUTRA, S.Pd. Gr",
-      "Amiruddin", "Anggi arisandi", "Anika Satria", "Asnimar, S.Pd.", "Azhari Fitri",
-      "Badriyani", "Budi Novianto", "Darmita", "Dasni Koto, S.P, M.Pd",
-      "Dodi Kurniawan Triono", "Erwinsyah Putra", "Haidi", "Herlina",
-      "IRDA MUZFIRA FITRI S.Pd", "ISMAYANI", "Juliani", "Karmila", "KHALIDIN",
-      "Lesi afriani, S.Pd", "Marlaita, S. P", "Mashuri, SP", "Muslim",
-      "Nirma Yuningsih", "RESI ANDRIANI, S.Pd.", "RINA GEMASIH, S.P",
-      "Rizal Wahyudi", "Sadri Ondang Jaya, S. Pd", "Sakinah S.Pt",
-      "SUKRON SST", "Uswatun hasanah"
+      "Abdullah Sani, S.T., S.Pd.I.", "Agung Iryanto, S.Pd.", "Ahmad Padhil Syahputra, S.Pd.",
+      "Amiruddin, S.P.", "Anggi Arisandi", "Anika Satria, S.Pd.", "Asnimar, S.Pd.I.", "Azhari Fitri, S.Pd.",
+      "Badriyani, S.Pd.", "Budi Novianto, S.Pd.", "Darmita, S.Pd.", "Dasril Koto, S.P., M.Pd.",
+      "Dodi Kurniawan Triono, S.Kom.", "Erwinsyah Putra, S.Pd.", "Haidi, S.S.T.", "Herlina, S.P.",
+      "Ibrahim Idham Syahputra, S.Sos.", "Irda Muzfira Fitri, S.Pd.", "Ismayani, S.P., M.Eng.",
+      "Juliani, S.Pd.", "Karmila, S.Pd.", "Khalidin", "Lesi Afriani, S.Pd.", "Marlaita, S.P.",
+      "Mashuri, S.P.", "Mawar Melati", "Muhammad Rizqi Al Mubarak, S.Pd.", "Muslim, S.Pd.",
+      "Nirma Yuningsih, S.Si.", "Resi Andriani, S.Pd.", "Rina Gemasih, S.P.", "Rizal Wahyudi, S.P.",
+      "Sadri Ondang Jaya, S.Pd.", "Sakinah, S.Pt", "Sukron, S.S.T.", "Ulfiani, S.T."
     ];
 
-    // Utilitas Toast Notifikasi (Pengganti alert)
-    function showToast(message, type = 'success') {
-      const container = document.getElementById('toast-container');
-      const toast = document.createElement('div');
-      const colors = {
-        success: 'bg-emerald-600 text-white border-emerald-500',
-        error: 'bg-red-600 text-white border-red-500',
-        warning: 'bg-amber-500 text-slate-950 border-amber-400',
-        info: 'bg-slate-800 text-white border-slate-700'
+    // Kamus Master Nama Lengkap & Gelar Guru SMKN 1 Singkil Utara (100% sesuai Master CSV)
+    let MASTER_TEACHER_TITLES = [
+      { nipPrefix: "1980052820", shortKey: "sakinah", fullNameWithTitle: "Sakinah, S.Pt" },
+      { nipPrefix: "1977080420", shortKey: "marlaita", fullNameWithTitle: "Marlaita, S.P." },
+      { nipPrefix: "1969081219", shortKey: "sadri ondang", fullNameWithTitle: "Sadri Ondang Jaya, S.Pd." },
+      { nipPrefix: "1971040420", shortKey: "rina gemasih", fullNameWithTitle: "Rina Gemasih, S.P." },
+      { nipPrefix: "1972071320", shortKey: "ismayani", fullNameWithTitle: "Ismayani, S.P., M.Eng." },
+      { nipPrefix: "1983051120", shortKey: "asnimar", fullNameWithTitle: "Asnimar, S.Pd.I." },
+      { nipPrefix: "1981112420", shortKey: "badriyani", fullNameWithTitle: "Badriyani, S.Pd." },
+      { nipPrefix: "1976072120", shortKey: "agung iryanto", fullNameWithTitle: "Agung Iryanto, S.Pd." },
+      { nipPrefix: "1978040320", shortKey: "mashuri", fullNameWithTitle: "Mashuri, S.P." },
+      { nipPrefix: "1975060120", shortKey: "dasril koto", fullNameWithTitle: "Dasril Koto, S.P., M.Pd." },
+      { nipPrefix: "1976112020", shortKey: "budi novianto", fullNameWithTitle: "Budi Novianto, S.Pd." },
+      { nipPrefix: "1982060120", shortKey: "nirma yuningsih", fullNameWithTitle: "Nirma Yuningsih, S.Si." },
+      { nipPrefix: "1987071720", shortKey: "herlina", fullNameWithTitle: "Herlina, S.P." },
+      { nipPrefix: "1985111520", shortKey: "muslim", fullNameWithTitle: "Muslim, S.Pd." },
+      { nipPrefix: "1985070920", shortKey: "amiruddin", fullNameWithTitle: "Amiruddin, S.P." },
+      { nipPrefix: "1981111020", shortKey: "sukron", fullNameWithTitle: "Sukron, S.S.T." },
+      { nipPrefix: "1976082120", shortKey: "rizal wahyudi", fullNameWithTitle: "Rizal Wahyudi, S.P." },
+      { nipPrefix: "1971030620", shortKey: "abdullah sani", fullNameWithTitle: "Abdullah Sani, S.T., S.Pd.I." },
+      { nipPrefix: "1978071620", shortKey: "erwinsyah putra", fullNameWithTitle: "Erwinsyah Putra, S.Pd." },
+      { nipPrefix: "1992100620", shortKey: "ahmad padhil", fullNameWithTitle: "Ahmad Padhil Syahputra, S.Pd." },
+      { nipPrefix: "1987012720", shortKey: "anika satria", fullNameWithTitle: "Anika Satria, S.Pd." },
+      { nipPrefix: "1998041820", shortKey: "lesi afriani", fullNameWithTitle: "Lesi Afriani, S.Pd." },
+      { nipPrefix: "1993092620", shortKey: "dodi kurniawan", fullNameWithTitle: "Dodi Kurniawan Triono, S.Kom." },
+      { nipPrefix: "1992050420", shortKey: "haidi", fullNameWithTitle: "Haidi, S.S.T." },
+      { nipPrefix: "1995092320", shortKey: "darmita", fullNameWithTitle: "Darmita, S.Pd." },
+      { nipPrefix: "1997051520", shortKey: "ulfiani", fullNameWithTitle: "Ulfiani, S.T." },
+      { nipPrefix: "1988110320", shortKey: "azhari fitri", fullNameWithTitle: "Azhari Fitri, S.Pd." },
+      { nipPrefix: "1987070120", shortKey: "juliani", fullNameWithTitle: "Juliani, S.Pd." },
+      { nipPrefix: "1986081020", shortKey: "resi andriani", fullNameWithTitle: "Resi Andriani, S.Pd." },
+      { nipPrefix: "1988102120", shortKey: "anggi arisandi", fullNameWithTitle: "Anggi Arisandi" },
+      { nipPrefix: "1984010120", shortKey: "khalidin", fullNameWithTitle: "Khalidin" },
+      { nipPrefix: "0000000001", shortKey: "irda muzfira", fullNameWithTitle: "Irda Muzfira Fitri, S.Pd." },
+      { nipPrefix: "0000000002", shortKey: "karmila", fullNameWithTitle: "Karmila, S.Pd." },
+      { nipPrefix: "0000000003", shortKey: "ibrahim idham", fullNameWithTitle: "Ibrahim Idham Syahputra, S.Sos." },
+      { nipPrefix: "0000000004", shortKey: "mawar melati", fullNameWithTitle: "Mawar Melati" },
+      { nipPrefix: "0000000005", shortKey: "muhammad rizqi", fullNameWithTitle: "Muhammad Rizqi Al Mubarak, S.Pd." }
+    ];
+
+    // Fungsi pencocokan otomatis nama lengkap + gelar berdasarkan NIS/NIP atau potongan nama dari PDF
+    function enrichNameWithAcademicTitle(nis, rawName) {
+      const cleanNis = (nis || '').trim();
+      // Normalisasi karakter dotless-i (ı -> i) dan hapus tanda titik-titik pemotong (...)
+      const normalizedRaw = (rawName || '')
+        .replace(/ı/g, 'i')
+        .replace(/\.\.\.$/, '')
+        .trim()
+        .toLowerCase();
+
+      // 1. Cocokkan berdasarkan NIP/NIS terlebih dahulu
+      if (cleanNis) {
+        const byNis = MASTER_TEACHER_TITLES.find(
+          item => item.nipPrefix && (cleanNis === item.nipPrefix || cleanNis.startsWith(item.nipPrefix) || item.nipPrefix.startsWith(cleanNis))
+        );
+        if (byNis) return byNis.fullNameWithTitle;
+      }
+
+      // 2. Cocokkan berdasarkan awalan nama (mengatasi nama terpotong seperti "Ahmad Padhil Sy...")
+      if (normalizedRaw.length >= 4) {
+        const byName = MASTER_TEACHER_TITLES.find(
+          item => normalizedRaw.startsWith(item.shortKey) || item.shortKey.startsWith(normalizedRaw)
+        );
+        if (byName) return byName.fullNameWithTitle;
+      }
+
+      return (rawName || '').replace(/ı/g, 'i').trim();
+    }
+
+    // Upload & Sinkronisasi Master CSV Guru untuk memperbarui gelar otomatis
+    function handleCsvMasterUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const text = e.target.result || '';
+        const lines = text.split(/\r?\n/).filter(Boolean);
+        let updatedCount = 0;
+
+        lines.forEach(line => {
+          // Pisahkan kolom CSV (koma atau titik koma)
+          const cols = line.split(/[;,]/).map(c => c.replace(/^"|"$/g, '').trim());
+          // Cari kolom yang berisi NIP/NIS (8-18 digit) dan kolom nama bergelar
+          const nipCol = cols.find(c => /^\d{8,18}$/.test(c));
+          const nameCol = cols.find(c => /[A-Za-z]{3,}/.test(c) && !/^(nama|guru|nip|no|reguler|hadir|izin|sakit|alfa)/i.test(c));
+
+          if (nameCol) {
+            const baseKey = nameCol.split(',')[0].trim().toLowerCase();
+            const existing = MASTER_TEACHER_TITLES.find(m => (nipCol && nipCol.startsWith(m.nipPrefix)) || m.shortKey === baseKey);
+            if (existing) {
+              existing.fullNameWithTitle = nameCol;
+            } else {
+              MASTER_TEACHER_TITLES.push({
+                nipPrefix: nipCol ? nipCol.slice(0, 10) : '',
+                shortKey: baseKey,
+                fullNameWithTitle: nameCol
+              });
+            }
+          }
+        });
+
+        // Terapkan pembaruan gelar ke data yang sedang tampil di tabel
+        appState.records.forEach(rec => {
+          const enriched = enrichNameWithAcademicTitle(rec.nis, rec.name);
+          if (enriched !== rec.name) {
+            rec.name = enriched;
+            updatedCount++;
+          }
+        });
+
+        renderAll();
+        showToast(`Master CSV berhasil disinkronkan! ${updatedCount} nama diperbarui dengan gelar.`, 'success');
       };
-      toast.className = `px-4 py-3 rounded-xl shadow-lg border text-xs sm:text-sm font-medium flex items-center gap-2 transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
-      toast.innerHTML = `<span>${message}</span>`;
-      container.appendChild(toast);
-
-      requestAnimationFrame(() => {
-        toast.classList.remove('translate-y-2', 'opacity-0');
-      });
-
-      setTimeout(() => {
-        toast.classList.add('opacity-0', 'translate-y-2');
-        setTimeout(() => toast.remove(), 300);
-      }, 3500);
+      reader.readAsText(file);
     }
 
     // Hitung jumlah hari dan daftar tanggal hari Minggu pada bulan & tahun tertentu
@@ -962,11 +1086,20 @@
         // Cek apakah PDF memiliki total H/I/S/A > 0
         const hasNonZeroTotals = parsedPeople.some(p => (p.pdfH + p.pdfI + p.pdfS + p.pdfA) > 0);
 
+        // Deteksi otomatis apakah data merupakan daftar Guru (NIP tahun lahir 1960-1999 atau nama cocok di kamus guru)
+        const isTeacherBatch = parsedPeople.some(p => /^(19[6-9]\d|000000000)/.test(p.nis));
+        if (isTeacherBatch) {
+          document.getElementById('cfg-name-label').value = 'Nama Guru';
+          document.getElementById('cfg-school').value = 'SMK NEGERI 1 SINGKIL UTARA';
+          document.getElementById('cfg-subtitle').value = 'Rekapitulasi Kehadiran Dewan Guru & Staf';
+        }
+
         appState.records = parsedPeople.map((p, idx) => {
+          const enrichedName = enrichNameWithAcademicTitle(p.nis, p.name);
           const rec = {
             id: idx + 1,
             nis: p.nis,
-            name: p.name,
+            name: enrichedName,
             pdfH: p.pdfH,
             pdfI: p.pdfI,
             pdfS: p.pdfS,
@@ -983,8 +1116,8 @@
         syncReportHeader();
         renderAll();
 
-        statusText.innerHTML = `<strong>Berhasil!</strong> Mengekstrak <strong>${parsedPeople.length} nama</strong> dari <em>${file.name}</em> (${MONTH_NAMES_TITLE[appState.month]} ${appState.year}).`;
-        showToast(`Berhasil mengimpor ${parsedPeople.length} data dari PDF!`, 'success');
+        statusText.innerHTML = `<strong>Berhasil!</strong> Mengekstrak <strong>${parsedPeople.length} nama</strong> dari <em>${file.name}</em> (${MONTH_NAMES_TITLE[appState.month]} ${appState.year}) & melengkapi gelar akademik otomatis.`;
+        showToast(`Berhasil mengimpor ${parsedPeople.length} data lengkap dengan gelar!`, 'success');
       } catch (err) {
         console.error(err);
         statusText.innerHTML = `<span class="text-red-700">Terjadi kesalahan saat membaca PDF: ${err.message}</span>`;
