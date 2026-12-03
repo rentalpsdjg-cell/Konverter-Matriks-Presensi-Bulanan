@@ -1023,59 +1023,101 @@
     // Ekstraksi daftar NIS, Nama, dan rekap H, I, S, A dari baris teks PDF
     function extractPeopleFromPdfLines(lines) {
       const results = [];
+      const seenEntries = new Set();
       const ignoreKeywords = [
         'LAPORAN REKAPITULASI', 'SMK NEGERI', 'NAMA SISWA', 'SEMUA KELAS',
         'RINGKASAN KEHADIRAN', 'TOTAL SISWA', 'PERSENTASE KEHADIRAN',
-        'DICETAK PADA', 'WALI KELAS', 'PENANGGUNG JAWAB', 'NIP/NIY', 'SEMESTER:'
+        'DICETAK PADA', 'WALI KELAS', 'PENANGGUNG JAWAB', 'NIP/NIY', 'SEMESTER:',
+        'NAMA SEKOLAH', 'DIBUAT OTOMATIS'
       ];
 
       lines.forEach(line => {
         const upperLine = line.toUpperCase();
         if (ignoreKeywords.some(kw => upperLine.includes(kw))) return;
 
-        // Pola 1: Format Rekap Bulanan QR (No + NIS 8-12 digit + Nama + Semua Sesi + H I S A)
-        // Contoh: "1 0075915961 ADAM ALVAYAD Semua Sesi 0 0 0 0" atau "1 0075915961ADAM ALVAYAD Semua Sesi 0 0 0 0"
-        const qrRegex = /^(?:\d+\s+)?(\d{8,12})\s*([A-Z][A-Z\s.,'-]+?)\s+(?:Semua Sesi|Pagi|Siang|Sesi\s*\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/i;
-        const m1 = line.match(qrRegex);
-        if (m1) {
-          results.push({
-            nis: m1[1].trim(),
-            name: m1[2].trim(),
-            pdfH: parseInt(m1[3], 10) || 0,
-            pdfI: parseInt(m1[4], 10) || 0,
-            pdfS: parseInt(m1[5], 10) || 0,
-            pdfA: parseInt(m1[6], 10) || 0
-          });
-          return;
-        }
+        // Pola 1 (Global): Mendukung "Semua Sesi", "Reguler", "Pagi", "Siang", huruf besar/kecil, serta beberapa entri dalam 1 baris
+        // Contoh: "1 1971030620Abdullah Sani Reguler 0 0 0 1" atau "1 0075915961 ADAM ALVAYAD Semua Sesi 0 0 0 0"
+        const sessionGlobalRegex = /(?:^|\s)(?:\d{1,3}\s+)?(\d{8,14})\s*([A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F\s.,'()-]+?)\s+(?:Semua Sesi|Reguler|Pagi|Siang|Sore|Sesi\s*\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/gi;
+        let match;
+        let foundInLine = false;
 
-        // Pola 2: Baris dengan NIS tanpa "Semua Sesi", misal "12 0102178801 ARJUNA LIMBONG 20 1 0 0"
-        const nisNameRegex = /^(?:\d+\s+)?(\d{8,12})\s*([A-Z][A-Z\s.,'-]{2,})$/i;
-        const m2 = line.match(nisNameRegex);
+        while ((match = sessionGlobalRegex.exec(line)) !== null) {
+          foundInLine = true;
+          const nis = match[1].trim();
+          const name = match[2].trim();
+          const uniqueKey = `${nis}_${name}`;
+          if (!seenEntries.has(uniqueKey)) {
+            seenEntries.add(uniqueKey);
+            results.push({
+              nis,
+              name,
+              pdfH: parseInt(match[3], 10) || 0,
+              pdfI: parseInt(match[4], 10) || 0,
+              pdfS: parseInt(match[5], 10) || 0,
+              pdfA: parseInt(match[6], 10) || 0
+            });
+          }
+        }
+        if (foundInLine) return;
+
+        // Pola 2: Baris dengan NIS + Nama + 4 angka H I S A tanpa kata sesi
+        const noSessionRegex = /^(?:\d{1,3}\s+)?(\d{8,14})\s*([A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F\s.,'()-]+?)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$/;
+        const m2 = line.match(noSessionRegex);
         if (m2) {
-          results.push({
-            nis: m2[1].trim(),
-            name: m2[2].replace(/Semua Sesi.*/i, '').trim(),
-            pdfH: 0,
-            pdfI: 0,
-            pdfS: 0,
-            pdfA: 0
-          });
+          const nis = m2[1].trim();
+          const name = m2[2].trim();
+          const uniqueKey = `${nis}_${name}`;
+          if (!seenEntries.has(uniqueKey)) {
+            seenEntries.add(uniqueKey);
+            results.push({
+              nis,
+              name,
+              pdfH: parseInt(m2[3], 10) || 0,
+              pdfI: parseInt(m2[4], 10) || 0,
+              pdfS: parseInt(m2[5], 10) || 0,
+              pdfA: parseInt(m2[6], 10) || 0
+            });
+          }
           return;
         }
 
-        // Pola 3: Nomor urut + Nama Guru/Siswa (seperti format REKAP ABSEN BULAN OKTOBER 2026)
-        const numNameRegex = /^(\d{1,3})\s+([A-Z][A-Za-z\s.,'-]{3,40}?)(?:\s+[HTISA]{3,}|\s+\d{1,3}\.\d{2})/;
-        const m3 = line.match(numNameRegex);
-        if (m3 && !m3[2].toUpperCase().includes('OCTOBER') && !m3[2].toUpperCase().includes('OKTOBER')) {
-          results.push({
-            nis: '',
-            name: m3[2].trim(),
-            pdfH: 0,
-            pdfI: 0,
-            pdfS: 0,
-            pdfA: 0
-          });
+        // Pola 3: Baris dengan NIS + Nama saja tanpa angka rekap
+        const nisNameOnlyRegex = /^(?:\d{1,3}\s+)?(\d{8,14})\s*([A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F\s.,'()-]{2,})$/;
+        const m3 = line.match(nisNameOnlyRegex);
+        if (m3) {
+          const nis = m3[1].trim();
+          const name = m3[2].replace(/(?:Semua Sesi|Reguler|Pagi|Siang|Sore).*/i, '').trim();
+          const uniqueKey = `${nis}_${name}`;
+          if (!seenEntries.has(uniqueKey)) {
+            seenEntries.add(uniqueKey);
+            results.push({
+              nis,
+              name,
+              pdfH: 0,
+              pdfI: 0,
+              pdfS: 0,
+              pdfA: 0
+            });
+          }
+          return;
+        }
+
+        // Pola 4: Nomor urut + Nama Guru/Siswa (seperti format REKAP ABSEN BULAN OKTOBER 2026)
+        const numNameRegex = /^(\d{1,3})\s+([A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F\s.,'()-]{3,40}?)(?:\s+[HTISA]{3,}|\s+\d{1,3}\.\d{2})/;
+        const m4 = line.match(numNameRegex);
+        if (m4 && !m4[2].toUpperCase().includes('OCTOBER') && !m4[2].toUpperCase().includes('OKTOBER')) {
+          const name = m4[2].trim();
+          if (!seenEntries.has(name)) {
+            seenEntries.add(name);
+            results.push({
+              nis: '',
+              name,
+              pdfH: 0,
+              pdfI: 0,
+              pdfS: 0,
+              pdfA: 0
+            });
+          }
         }
       });
 
